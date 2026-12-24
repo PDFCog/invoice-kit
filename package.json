@@ -1,0 +1,73 @@
+{
+  "name": "@pdfcog/invoice-kit",
+  "version": "0.1.0",
+  "description": "Write, read and check EN 16931 e-invoices in TypeScript: Factur-X, ZUGFeRD and XRechnung (CII), with PDF/A-3 embedding and a CLI.",
+  "keywords": [
+    "e-invoice",
+    "einvoice",
+    "e-invoicing",
+    "en16931",
+    "factur-x",
+    "facturx",
+    "zugferd",
+    "xrechnung",
+    "cii",
+    "cross-industry-invoice",
+    "pdf-a3",
+    "invoice",
+    "vat",
+    "typescript"
+  ],
+  "license": "MIT",
+  "author": "PDFCog (https://pdfcog.com)",
+  "homepage": "https://github.com/PDFCog/invoice-kit#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PDFCog/invoice-kit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PDFCog/invoice-kit/issues"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./schema": "./schema/invoice.schema.json",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "invoice-kit": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "schema",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "schema": "node scripts/gen-schema.mjs",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "ajv": "^8.20.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

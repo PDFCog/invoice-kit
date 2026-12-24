@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/PDFCog/invoice-kit/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue.
+  - name: Reading ordinary invoice PDFs or scans
+    url: https://pdfcog.com/invoice-parser-api/
+    about: invoice-kit reads e-invoice XML. The hosted PDFCog API reads plain PDFs and scans.

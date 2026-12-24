@@ -1,0 +1,29 @@
+{
+  "number": "INV-1",
+  "issueDate": "2026-01-15",
+  "currency": "EUR",
+  "buyerReference": "BR-1",
+  "seller": {
+    "name": "Acme GmbH",
+    "address": {
+      "country": "DE"
+    },
+    "vatId": "DE123456789"
+  },
+  "buyer": {
+    "name": "Buyer SAS",
+    "address": {
+      "country": "FR"
+    }
+  },
+  "lines": [
+    {
+      "id": "1",
+      "name": "Widget",
+      "quantity": 3,
+      "unitPrice": 10,
+      "vatCategory": "S",
+      "vatRate": 19
+    }
+  ]
+}

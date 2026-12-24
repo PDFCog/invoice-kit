@@ -1,0 +1,77 @@
+{
+  "number": "RE-X-1",
+  "issueDate": "2026-02-01",
+  "dueDate": "2026-03-03",
+  "typeCode": "380",
+  "currency": "EUR",
+  "buyerReference": "04011000-12345-34",
+  "seller": {
+    "name": "Acme GmbH",
+    "vatId": "DE123456789",
+    "address": {
+      "street": "Hauptstr. 1",
+      "city": "Berlin",
+      "postalCode": "10115",
+      "country": "DE"
+    },
+    "taxRegistration": "12/345/67890",
+    "legalId": "HRB 1234",
+    "contact": {
+      "name": "Erika Mustermann",
+      "phone": "+49 30 1234567",
+      "email": "billing@acme.example"
+    },
+    "electronicAddress": {
+      "id": "billing@acme.example",
+      "scheme": "EM"
+    }
+  },
+  "buyer": {
+    "name": "Beispiel AG",
+    "vatId": "DE987654321",
+    "address": {
+      "street": "Nebenweg 2",
+      "city": "Hamburg",
+      "postalCode": "20095",
+      "country": "DE"
+    },
+    "electronicAddress": {
+      "id": "einkauf@beispiel.example",
+      "scheme": "EM"
+    }
+  },
+  "lines": [
+    {
+      "id": "1",
+      "name": "Consulting",
+      "quantity": 10,
+      "unitCode": "HUR",
+      "unitPrice": 100,
+      "vatCategory": "S",
+      "vatRate": 19
+    },
+    {
+      "id": "2",
+      "name": "Books",
+      "quantity": 2,
+      "unitPrice": 25,
+      "vatCategory": "S",
+      "vatRate": 7
+    },
+    {
+      "id": "3",
+      "name": "Travel (exempt)",
+      "quantity": 1,
+      "unitPrice": 80,
+      "vatCategory": "E",
+      "vatRate": 0,
+      "exemptionReason": "Steuerfrei nach Par. 4 UStG"
+    }
+  ],
+  "paymentMeans": {
+    "code": "58",
+    "iban": "DE89370400440532013000",
+    "bic": "COBADEFFXXX"
+  },
+  "deliveryDate": "2026-01-31"
+}

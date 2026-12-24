@@ -1,0 +1,64 @@
+{
+  "number": "RE-K-1",
+  "issueDate": "2026-02-01",
+  "dueDate": "2026-03-03",
+  "typeCode": "380",
+  "currency": "EUR",
+  "buyerReference": "04011000-12345-34",
+  "seller": {
+    "name": "Acme GmbH",
+    "vatId": "DE123456789",
+    "address": {
+      "street": "Hauptstr. 1",
+      "city": "Berlin",
+      "postalCode": "10115",
+      "country": "DE"
+    },
+    "taxRegistration": "12/345/67890",
+    "legalId": "HRB 1234",
+    "contact": {
+      "name": "Erika Mustermann",
+      "phone": "+49 30 1234567",
+      "email": "billing@acme.example"
+    },
+    "electronicAddress": {
+      "id": "billing@acme.example",
+      "scheme": "EM"
+    }
+  },
+  "buyer": {
+    "name": "Acheteur SAS",
+    "vatId": "FR12345678901",
+    "address": {
+      "street": "1 rue X",
+      "city": "Paris",
+      "postalCode": "75001",
+      "country": "FR"
+    },
+    "electronicAddress": {
+      "id": "achats@acheteur.example",
+      "scheme": "EM"
+    }
+  },
+  "lines": [
+    {
+      "id": "1",
+      "name": "Item",
+      "quantity": 2,
+      "unitPrice": 50,
+      "vatCategory": "K",
+      "vatRate": 0,
+      "exemptionReason": "Intra-community supply",
+      "exemptionReasonCode": "VATEX-EU-IC"
+    }
+  ],
+  "paymentMeans": {
+    "code": "58",
+    "iban": "DE89370400440532013000",
+    "bic": "COBADEFFXXX"
+  },
+  "deliveryCountry": "FR",
+  "deliveryDate": "2026-01-28",
+  "deliveryCity": "Paris",
+  "deliveryPostalCode": "75001"
+}

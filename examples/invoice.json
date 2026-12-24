@@ -1,0 +1,20 @@
+{
+  "number": "INV-2026-001",
+  "issueDate": "2026-02-01",
+  "dueDate": "2026-03-03",
+  "currency": "EUR",
+  "seller": {
+    "name": "Acme GmbH",
+    "vatId": "DE123456789",
+    "address": { "street": "Hauptstr. 1", "city": "Berlin", "postalCode": "10115", "country": "DE" }
+  },
+  "buyer": {
+    "name": "Client SAS",
+    "address": { "street": "1 rue de Rivoli", "city": "Paris", "postalCode": "75001", "country": "FR" }
+  },
+  "lines": [
+    { "id": "1", "name": "Consulting", "quantity": 10, "unitCode": "HUR", "unitPrice": 100, "vatCategory": "S", "vatRate": 19 },
+    { "id": "2", "name": "Books", "quantity": 2, "unitPrice": 25, "vatCategory": "S", "vatRate": 7 }
+  ],
+  "paymentMeans": { "code": "58", "iban": "DE89370400440532013000" }
+}

@@ -1,0 +1,253 @@
+<div align="center">
+
+<img src="https://pdfcog.com/logo-512.png" width="88" alt="PDFCog logo">
+
+# invoice-kit
+
+**E-invoices for TypeScript. Write, read and check Factur-X, ZUGFeRD and XRechnung.**
+
+[![npm](https://img.shields.io/npm/v/%40pdfcog%2Finvoice-kit?color=cb3837&logo=npm)](https://www.npmjs.com/package/@pdfcog/invoice-kit)
+[![types](https://img.shields.io/badge/types-included-3178c6?logo=typescript&logoColor=white)](src/model.ts)
+[![node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)](package.json)
+[![validated](https://img.shields.io/badge/validated-Mustang%20%C2%B7%20KoSIT%20%C2%B7%20veraPDF-success)](docs/validation.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+[Quick start](#quick-start) · [Examples](#examples) · [CLI](#cli) · [Invoice model](docs/invoice-model.md) · [Rules](docs/rules.md) · [Validation](docs/validation.md)
+
+</div>
+
+---
+
+Give it a plain invoice object. It tells you which EN 16931 rule the invoice breaks, writes the XML
+that tax authorities and accounting systems accept, and attaches that XML to your PDF. It reads those
+files back into the same object.
+
+- **Two small dependencies** (`pdf-lib`, `fast-xml-parser`). No Java, no native code, no network calls.
+- **Fully typed.** One `Invoice` type in, the same type out, plus a JSON Schema for other languages.
+- **Checked by the real validators.** Every profile is run through Mustang, the KoSIT validator and veraPDF.
+
+<div align="center">
+<img src="assets/cli.svg" width="860" alt="invoice-kit on the command line: check an invoice, check it against XRechnung, embed it in a PDF and read it back">
+</div>
+
+## Quick start
+
+```bash
+npm install @pdfcog/invoice-kit
+```
+
+```ts
+import { check, writeCii, type Invoice } from "@pdfcog/invoice-kit";
+
+const invoice: Invoice = {
+  number: "INV-2026-001",
+  issueDate: "2026-02-01",
+  currency: "EUR",
+  seller: { name: "Acme GmbH", vatId: "DE123456789", address: { country: "DE" } },
+  buyer: { name: "Client SAS", address: { country: "FR" } },
+  lines: [
+    { id: "1", name: "Consulting", quantity: 10, unitPrice: 100, vatCategory: "S", vatRate: 19 },
+  ],
+};
+
+const issues = check(invoice);                      // [] means no EN 16931 rule is broken
+const xml = writeCii(invoice, "factur-x-en16931");  // totals and VAT breakdown are computed for you
+```
+
+That XML is a complete Factur-X / ZUGFeRD invoice with a net total of 1000.00, VAT of 190.00 and
+1190.00 due. No install? Try the CLI with `npx`:
+
+```bash
+curl -O https://raw.githubusercontent.com/PDFCog/invoice-kit/main/examples/invoice.json
+npx @pdfcog/invoice-kit check invoice.json
+npx @pdfcog/invoice-kit write invoice.json --profile factur-x-en16931 -o factur-x.xml
+```
+
+## What you get
+
+| You want to | Use |
+|---|---|
+| **Check** | `check(invoice)` returns every broken rule with its official id (`BR-CO-15`, `BR-AE-10`, …), a message and the path of the field. `checkProfile(invoice, "xrechnung")` adds the German `BR-DE` rules. |
+| **Write** | `writeCii(invoice, profile)` writes UN/CEFACT Cross Industry Invoice XML for Factur-X, ZUGFeRD and XRechnung 3.0. |
+| **Read** | `readCii(xml)` parses that XML back into the `Invoice` type. |
+| **Embed** | `embedInPdf(pdf, xml)` attaches the XML to a PDF/A-3 file with the Factur-X metadata, keeping every existing attachment and metadata property. |
+| **Extract** | `extractFromPdf(pdf)` pulls `factur-x.xml` or `xrechnung.xml` out of a hybrid PDF. |
+| **Totals** | `computeTotals(invoice)` and `computeBreakdown(invoice)` give the totals and the VAT breakdown, rounded to the cent. |
+| **CLI** | `invoice-kit check / write / read / embed`, with exit codes made for scripts and CI. |
+| **JSON Schema** | [`schema/invoice.schema.json`](schema/invoice.schema.json), also exported as `@pdfcog/invoice-kit/schema`. |
+
+## Examples
+
+Each one is a file in [`examples/`](examples) that you can run as is. The output shown is the real output.
+
+### Catch a broken invoice before it leaves
+
+```ts
+import { check, checkProfile } from "@pdfcog/invoice-kit";
+
+// A reverse-charge line that still carries a VAT rate, and totals that do not add up.
+invoice.lines[0].vatCategory = "AE";
+invoice.totals = { lineNet: 1050, taxBasis: 1050, taxTotal: 193.5, grandTotal: 1200 };
+
+for (const i of check(invoice)) console.log(`${i.severity} ${i.rule} [${i.path}]: ${i.message}`);
+```
+
+```text
+error BR-AE-05 [lines[0].vatRate]: VAT category AE requires a VAT rate of 0 (and tax amount 0), got 19
+error BR-AE-10 [lines[].exemptionReason]: VAT category AE needs an exemption reason (BT-120) or reason code (BT-121)
+error BR-AE-02 [buyer.vatId]: Reverse charge needs the buyer VAT id or legal registration id
+error BR-CO-14 [totals.taxTotal]: Tax total 3.5 != 193.5
+error BR-CO-15 [totals.grandTotal]: Grand total 1053.5 != 1200
+```
+
+Hold the same invoice to the German public-sector rules with `checkProfile(invoice, "xrechnung")`:
+
+```text
+error BR-DE-15 [buyerReference]: Buyer reference (BT-10) is required
+error BR-DE-2 [seller.contact]: Seller contact (BG-6) is required
+error PEPPOL-EN16931-R020 [seller.electronicAddress]: Seller electronic address (BT-34: id + scheme) is required
+error PEPPOL-EN16931-R010 [buyer.electronicAddress]: Buyer electronic address (BT-49: id + scheme) is required
+```
+
+Full file: [`examples/catch-errors.mjs`](examples/catch-errors.mjs)
+
+### Make a hybrid PDF, then read it back
+
+A Factur-X or ZUGFeRD invoice is a normal PDF a person can read, with the XML attached for machines.
+
+```ts
+import { readFileSync, writeFileSync } from "node:fs";
+import { embedInPdf, embedOptionsForProfile, extractFromPdf, readCii, writeCii } from "@pdfcog/invoice-kit";
+
+const profile = "factur-x-en16931";
+const base = readFileSync("invoice-pdfa3.pdf"); // your invoice PDF, already PDF/A-3
+
+const pdf = await embedInPdf(
+  new Uint8Array(base),
+  writeCii(invoice, profile),
+  embedOptionsForProfile(profile),
+);
+writeFileSync("invoice.pdf", pdf);
+
+// Reading works on any Factur-X, ZUGFeRD or XRechnung PDF.
+const back = readCii(await extractFromPdf(pdf));
+console.log(back.number, back.seller.name, "->", back.buyer.name, back.totals);
+```
+
+```text
+INV-2026-001 Acme GmbH -> Client SAS {
+  lineNet: 1050,
+  taxBasis: 1050,
+  taxTotal: 193.5,
+  grandTotal: 1243.5,
+  due: 1243.5
+}
+```
+
+Full file: [`examples/embed-and-read.mjs`](examples/embed-and-read.mjs)
+
+> [!IMPORTANT]
+> `embedInPdf` attaches the XML. It does not convert a PDF to PDF/A-3, and it refuses a base PDF that does
+> not already claim PDF/A-3 rather than write a claim that may be false. See [PDF/A-3 and embedding](docs/pdf-a3.md).
+
+## CLI
+
+```text
+invoice-kit check <invoice.json> [--profile <profile>]
+invoice-kit write <invoice.json> --profile <profile> -o <out.xml>
+invoice-kit read  <file.xml|file.pdf>
+invoice-kit embed <in.pdf> <invoice.json> --profile <profile> -o <out.pdf>
+```
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Done. For `check`: no rule is broken. |
+| `1` | The invoice is invalid, or the file could not be read. Each broken rule is printed to stderr. |
+| `2` | The command was used the wrong way. |
+
+`write` and `embed` check the invoice first and refuse one that breaks a rule, so a bad invoice never
+becomes a file. `read` prints the invoice as JSON, from XML or straight from a PDF.
+
+## Profiles
+
+| Profile | What it writes | Embedded as |
+|---|---|---|
+| `factur-x-en16931` | Factur-X 1.0, EN 16931 (Comfort) profile | `factur-x.xml` |
+| `zugferd-en16931` | ZUGFeRD 2.x, EN 16931 profile. The same XML as Factur-X. | `factur-x.xml` |
+| `xrechnung` | XRechnung 3.0 in CII syntax, with the `BR-DE` rules | `xrechnung.xml` |
+
+## The invoice model
+
+One plain object: `number`, `issueDate`, `currency`, `seller`, `buyer` and `lines`, plus optional due date,
+delivery details, payment details and totals. Amounts are numbers in major units (`19.99`), dates are
+`YYYY-MM-DD`, and VAT categories use the standard codes:
+
+| Code | Meaning | Code | Meaning |
+|---|---|---|---|
+| `S` | Standard rate | `K` | Intra-community supply |
+| `Z` | Zero rated | `G` | Export outside the EU |
+| `E` | Exempt | `O` | Not subject to VAT |
+| `AE` | Reverse charge | | |
+
+Every field, with its EN 16931 business term, is in [docs/invoice-model.md](docs/invoice-model.md).
+Working invoices for the common cases are in [`test/fixtures/`](test/fixtures).
+
+## Tested against the real validators
+
+The library's own `check()` is fast and runs anywhere, but it is not the official schematron. So every
+fixture is also written in every profile and run through the validators that the receiving side uses:
+
+| Validator | What it checks | Result |
+|---|---|---|
+| [Mustang](https://www.mustangproject.org/) 2.27.0 | EN 16931 and Factur-X / ZUGFeRD rules, on XML and on PDF | 24 of 24 files valid |
+| [KoSIT validator](https://github.com/itplr-kosit/validator) 1.6.3 with the XRechnung 3.0.2 configuration | XRechnung, the official German rule set | 5 of 5 accepted |
+| [veraPDF](https://verapdf.org/) 1.28.2 | PDF/A-3b conformance of the hybrid PDFs | 12 of 12 pass |
+
+How to run them yourself: [docs/validation.md](docs/validation.md).
+
+## What it does not do
+
+This is version 0.1. It covers the core of EN 16931 that most invoices use, and says no clearly to the rest.
+
+- **Reading ordinary PDFs and scans.** invoice-kit reads the XML inside an e-invoice. It does not read a
+  plain PDF or a photo of an invoice. The [PDFCog API](#need-to-read-ordinary-pdfs-or-scans) does.
+- **Converting a PDF to PDF/A-3.** Bring a PDF/A-3 file; most PDF generators can produce one.
+- **UBL syntax and Peppol delivery.** It writes CII only.
+- **Document-level allowances and charges, prepaid amounts, several currencies.** Not modelled yet.
+- **The other Factur-X profiles** (Minimum, Basic WL, Basic, Extended). The writer produces EN 16931.
+- **Official schematron validation.** `check()` implements the rules listed in [docs/rules.md](docs/rules.md).
+  For a legal guarantee, run the official validators as well.
+
+## Need to read ordinary PDFs or scans?
+
+The hosted [PDFCog API](https://pdfcog.com) reads invoice PDFs and scans into a draft of this same invoice model, and
+offers these functions as endpoints for teams that do not run Node:
+
+| | |
+|---|---|
+| [Invoice parser](https://pdfcog.com/invoice-parser-api/) | An invoice PDF or scan in, fields and line items out as JSON, with a totals check. |
+| [`einvoice/create`](https://pdfcog.com/pdf-api/einvoice-create/) · [`embed`](https://pdfcog.com/pdf-api/einvoice-embed/) · [`extract`](https://pdfcog.com/pdf-api/einvoice-extract/) · [`validate`](https://pdfcog.com/pdf-api/einvoice-validate/) | invoice-kit over HTTP, from any language. |
+| [MCP server](https://pdfcog.com/docs/mcp/) | The same tools for Claude, Cursor and other AI agents. |
+
+There is a free plan. The library never calls the API and works fully offline.
+
+## Contributing
+
+Bug reports with a failing invoice are the most useful thing you can send. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for setup, tests and how to run the validators.
+
+```bash
+git clone https://github.com/PDFCog/invoice-kit && cd invoice-kit
+npm install && npm run build && npm test
+```
+
+## Security
+
+invoice-kit parses XML and PDF files that may come from strangers. To report a vulnerability, please use
+[private vulnerability reporting](https://github.com/PDFCog/invoice-kit/security/advisories/new) and not a
+public issue. Details are in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE) © PDFCog. Factur-X, ZUGFeRD and XRechnung are the standards of their respective owners;
+this project is not affiliated with them.
