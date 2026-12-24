@@ -64,7 +64,7 @@ npx @pdfcog/invoice-kit check invoice.json
 npx @pdfcog/invoice-kit write invoice.json --profile factur-x-en16931 -o factur-x.xml
 ```
 
-The package is an ES module with its own types, so use `import`.
+The package is an ES module with its own types. Use `import`; on Node 22.12 and later `require()` works too.
 
 ## What you get
 
@@ -164,7 +164,7 @@ invoice-kit check <invoice.json> [--profile <profile>]
 invoice-kit write <invoice.json> --profile <profile> -o <out.xml>
 invoice-kit read  <file.xml|file.pdf>
 invoice-kit embed <in.pdf> <invoice.json> --profile <profile> -o <out.pdf> [--force-pdfa-claim]
-invoice-kit --help
+invoice-kit --help | --version
 ```
 
 | Exit code | Meaning |

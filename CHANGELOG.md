@@ -4,6 +4,12 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
+## 0.1.1
+
+- `require("@pdfcog/invoice-kit")` now works on Node 22.12 and later. `import` works on every supported version.
+- CLI: `invoice-kit --version`. Running it with no command prints the usage once.
+- Docs: the README examples now type check as written, and the JSON Schema import shows the import attribute.
+
 ## 0.1.0
 
 First public release.
