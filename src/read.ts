@@ -61,6 +61,7 @@ function party(p: N): Party {
 }
 
 export function readCii(xml: string): Invoice {
+  if (typeof xml !== "string") throw new Error("The invoice XML must be a string");
   const valid = XMLValidator.validate(xml);
   if (valid !== true) throw new Error(`Malformed XML: ${valid.err.msg} (line ${valid.err.line})`);
   const doc: N = new XMLParser({

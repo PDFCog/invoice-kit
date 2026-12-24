@@ -6,7 +6,8 @@ JSON Schema is in [`schema/invoice.schema.json`](../schema/invoice.schema.json) 
 Conventions:
 
 - **Amounts** are numbers in major units: `19.99`, not `1999`. Totals are rounded to the cent.
-- **Dates** are `YYYY-MM-DD` strings.
+- **Dates** are `YYYY-MM-DD` strings, and must be real dates.
+- **Text** is written as given. When a file is read back, spaces at the start and end of a value are dropped.
 - **Countries** are ISO 3166-1 alpha-2 (`DE`), **currencies** ISO 4217 (`EUR`), **units** UN/ECE Rec 20 (`HUR`, `C62`).
 - The **BT** and **BG** numbers are the business terms of EN 16931, so you can match a field to the standard.
 

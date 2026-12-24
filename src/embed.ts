@@ -219,7 +219,20 @@ function insertIntoTree(ctx: PDFContext, node: PDFDict, key: string, value: PDFR
 }
 
 // ---------------------------------------------------------------- public API
-export async function embedInPdf(pdf: Uint8Array, xml: string, opts: EmbedOptions = {}): Promise<Uint8Array> {
+/** A damaged PDF can make the PDF parser fail deep inside with a TypeError; callers get one clear error instead. */
+async function readable<T>(pdf: unknown, work: () => Promise<T>): Promise<T> {
+  if (!(pdf instanceof Uint8Array)) throw new Error("The PDF must be given as a Uint8Array (a Node Buffer works)");
+  try { return await work(); }
+  catch (err) {
+    if (err instanceof TypeError || err instanceof RangeError) throw new Error(`Not a readable PDF: the file is damaged or incomplete (${err.message})`);
+    throw err;
+  }
+}
+export function embedInPdf(pdf: Uint8Array, xml: string, opts: EmbedOptions = {}): Promise<Uint8Array> {
+  if (typeof xml !== "string") throw new Error("The invoice XML must be a string");
+  return readable(pdf, () => embedRaw(pdf, xml, opts));
+}
+async function embedRaw(pdf: Uint8Array, xml: string, opts: EmbedOptions): Promise<Uint8Array> {
   const filename = opts.filename ?? "factur-x.xml";
   if (!ALLOWED.has(filename)) throw new Error(`filename must be one of: ${[...ALLOWED].join(", ")}`);
   const conformance = opts.conformance ?? (filename === "xrechnung.xml" ? "XRECHNUNG" : "EN 16931");
@@ -280,7 +293,10 @@ export async function embedInPdf(pdf: Uint8Array, xml: string, opts: EmbedOption
 }
 
 /** Returns the embedded factur-x.xml / xrechnung.xml as text, or null if the PDF has no such attachment. */
-export async function extractFromPdf(pdf: Uint8Array): Promise<string | null> {
+export function extractFromPdf(pdf: Uint8Array): Promise<string | null> {
+  return readable(pdf, () => extractRaw(pdf));
+}
+async function extractRaw(pdf: Uint8Array): Promise<string | null> {
   const doc = await PDFDocument.load(pdf, { updateMetadata: false });
   const tree = doc.catalog.lookupMaybe(PDFName.of("Names"), PDFDict)?.lookupMaybe(PDFName.of("EmbeddedFiles"), PDFDict);
   if (!tree) return null;

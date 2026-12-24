@@ -70,7 +70,7 @@ The package is an ES module with its own types. Use `import`; on Node 22.12 and 
 
 | You want to | Use |
 |---|---|
-| **Check** | `check(invoice)` returns every broken rule with its official id (`BR-CO-15`, `BR-AE-10`, …), a message and the path of the field. `checkProfile(invoice, "xrechnung")` adds the German `BR-DE` rules. |
+| **Check** | `check(invoice)` never throws. It returns every broken rule with its official id (`BR-CO-15`, `BR-AE-10`, …), a message and the path of the field. `checkProfile(invoice, "xrechnung")` adds the German `BR-DE` rules. |
 | **Write** | `writeCii(invoice, profile)` writes UN/CEFACT Cross Industry Invoice XML for Factur-X, ZUGFeRD and XRechnung 3.0. |
 | **Read** | `readCii(xml)` parses that XML back into the `Invoice` type. |
 | **Embed** | `embedInPdf(pdf, xml)` attaches the XML to a PDF/A-3 file with the Factur-X metadata, keeping every existing attachment and metadata property. |

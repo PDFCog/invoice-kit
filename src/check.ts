@@ -47,18 +47,104 @@ export function computeTotals(inv: Invoice) {
 
 const sellerIdentified = (p: Party) => !blank(p.vatId) || !blank(p.taxRegistration);
 
+const CATEGORIES: readonly string[] = ["S", "Z", "E", "AE", "K", "G", "O"];
+const TYPE_CODES: readonly string[] = ["380", "381", "384", "389"];
+const PROFILES: readonly string[] = ["factur-x-en16931", "zugferd-en16931", "xrechnung"];
+/** Amounts above this cannot be written to the cent as a JavaScript number. */
+const MAX_AMOUNT = 1e12;
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** A real calendar date written as YYYY-MM-DD. */
+const isDate = (v: unknown): boolean => {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
+
+/**
+ * Problems with the shape of the input, reported with the rule id "MODEL": a field of the wrong type, a
+ * number that is not finite, an unknown code. An invoice often arrives as parsed JSON, where the TypeScript
+ * types promise nothing. check() runs this first and stops there, so the rules below never see a value
+ * they cannot handle, and writeCii() refuses such an invoice instead of writing "NaN" into a file.
+ */
+function shape(inv: unknown): Issue[] {
+  const out: Issue[] = [];
+  const e = (message: string, path: string) => out.push({ rule: "MODEL", severity: "error", message, path });
+  if (!isObj(inv)) { e("The invoice must be an object", ""); return out; }
+  const str = (o: Record<string, unknown>, k: string, p: string) => {
+    if (o[k] !== undefined && o[k] !== null && typeof o[k] !== "string") e(`${p} must be a string`, p);
+  };
+  const num = (v: unknown, p: string, required: boolean) => {
+    if (v === undefined || v === null) { if (required) e(`${p} is required and must be a number`, p); return; }
+    if (typeof v !== "number" || !Number.isFinite(v)) e(`${p} must be a finite number, not ${typeof v === "number" ? String(v) : `a ${typeof v}`}`, p);
+    else if (Math.abs(v) > MAX_AMOUNT) e(`${p} is too large to be written to the cent`, p);
+  };
+  for (const k of ["number", "issueDate", "dueDate", "deliveryDate", "deliveryCountry", "deliveryCity", "deliveryPostalCode", "currency", "buyerReference"]) str(inv, k, k);
+  if (inv.typeCode !== undefined && !TYPE_CODES.includes(inv.typeCode as string)) e(`typeCode must be one of ${TYPE_CODES.join(", ")}`, "typeCode");
+  if (inv.dueDate !== undefined && inv.dueDate !== null && typeof inv.dueDate === "string" && !isDate(inv.dueDate)) e("dueDate must be a date written as YYYY-MM-DD", "dueDate");
+  for (const role of ["seller", "buyer"]) {
+    const p = inv[role];
+    if (p === undefined || p === null) continue; // BR-6 / BR-7 report a missing party
+    if (!isObj(p)) { e(`${role} must be an object`, role); continue; }
+    for (const k of ["name", "vatId", "taxRegistration", "legalId", "email"]) str(p, k, `${role}.${k}`);
+    if (!isObj(p.address)) e(`${role}.address must be an object with a country`, `${role}.address`);
+    else for (const k of ["street", "city", "postalCode", "country"]) str(p.address, k, `${role}.address.${k}`);
+    if (p.contact !== undefined && p.contact !== null) {
+      if (!isObj(p.contact)) e(`${role}.contact must be an object`, `${role}.contact`);
+      else for (const k of ["name", "phone", "email"]) str(p.contact, k, `${role}.contact.${k}`);
+    }
+    if (p.electronicAddress !== undefined && p.electronicAddress !== null) {
+      if (!isObj(p.electronicAddress)) e(`${role}.electronicAddress must be an object with id and scheme`, `${role}.electronicAddress`);
+      else for (const k of ["id", "scheme"]) str(p.electronicAddress, k, `${role}.electronicAddress.${k}`);
+    }
+  }
+  if (inv.lines !== undefined && inv.lines !== null) {
+    if (!Array.isArray(inv.lines)) e("lines must be an array", "lines");
+    else inv.lines.forEach((l: unknown, i: number) => {
+      const p = `lines[${i}]`;
+      if (!isObj(l)) { e(`${p} must be an object`, p); return; }
+      for (const k of ["id", "name", "unitCode", "exemptionReason", "exemptionReasonCode"]) str(l, k, `${p}.${k}`);
+      num(l.quantity, `${p}.quantity`, true);
+      num(l.unitPrice, `${p}.unitPrice`, true);
+      num(l.vatRate, `${p}.vatRate`, true);
+      num(l.lineNet, `${p}.lineNet`, false);
+      if (!CATEGORIES.includes(l.vatCategory as string)) e(`${p}.vatCategory must be one of ${CATEGORIES.join(", ")}`, `${p}.vatCategory`);
+    });
+  }
+  if (inv.paymentMeans !== undefined && inv.paymentMeans !== null) {
+    if (!isObj(inv.paymentMeans)) e("paymentMeans must be an object", "paymentMeans");
+    else for (const k of ["code", "iban", "bic"]) str(inv.paymentMeans, k, `paymentMeans.${k}`);
+  }
+  if (inv.totals !== undefined && inv.totals !== null) {
+    if (!isObj(inv.totals)) e("totals must be an object", "totals");
+    else {
+      for (const k of ["lineNet", "taxBasis", "taxTotal", "grandTotal"]) num(inv.totals[k], `totals.${k}`, true);
+      num(inv.totals.due, "totals.due", false);
+    }
+  }
+  return out;
+}
+/** Throws when the invoice has a shape problem (see the "MODEL" issues of check()). Used by writeCii(). */
+export function assertWritable(inv: unknown): void {
+  const bad = shape(inv);
+  if (!bad.length && !(isObj(inv) && Array.isArray(inv.lines) && inv.lines.length && isObj(inv.seller) && isObj(inv.buyer)))
+    bad.push({ rule: "MODEL", severity: "error", message: "seller, buyer and at least one line are required", path: "" });
+  if (bad.length) throw new Error(`Invalid invoice: ${bad[0]!.message}${bad.length > 1 ? ` (and ${bad.length - 1} more; run check() for the full list)` : ""}`);
+}
+
 export function check(inv: Invoice): Issue[] {
   const out: Issue[] = [];
   const e = (rule: string, message: string, path?: string) => out.push({ rule, severity: "error", message, path });
   const w = (rule: string, message: string, path?: string) => out.push({ rule, severity: "warning", message, path });
+  const wrong = shape(inv);
+  if (wrong.length) return wrong;
   if (!inv.number) e("BR-2", "Invoice number is required", "number");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(inv.issueDate ?? "")) e("BR-3", "Issue date must be YYYY-MM-DD", "issueDate");
+  if (!isDate(inv.issueDate)) e("BR-3", "Issue date must be a date written as YYYY-MM-DD", "issueDate");
   if (!/^[A-Z]{3}$/.test(inv.currency ?? "")) e("BR-5", "Currency must be ISO 4217", "currency");
   if (!inv.seller?.name) e("BR-6", "Seller name is required", "seller.name");
   if (!inv.buyer?.name) e("BR-7", "Buyer name is required", "buyer.name");
   if (!inv.seller?.address?.country) e("BR-9", "Seller country is required", "seller.address.country");
   if (!inv.buyer?.address?.country) e("BR-11", "Buyer country is required", "buyer.address.country");
-  if (inv.deliveryDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(inv.deliveryDate)) e("BR-IC-11", "Delivery date must be YYYY-MM-DD", "deliveryDate");
+  if (inv.deliveryDate !== undefined && !isDate(inv.deliveryDate)) e("BR-IC-11", "Delivery date must be a date written as YYYY-MM-DD", "deliveryDate");
   if (inv.deliveryCountry !== undefined && !/^[A-Z]{2}$/.test(inv.deliveryCountry)) e("BT-80", "Delivery country must be ISO 3166-1 alpha-2", "deliveryCountry");
   if (!inv.lines?.length) { e("BR-16", "At least one invoice line is required", "lines"); return out; }
 
@@ -66,6 +152,7 @@ export function check(inv: Invoice): Issue[] {
   inv.lines.forEach((l, i) => {
     const p = `lines[${i}]`;
     cats.add(l.vatCategory);
+    if (blank(l.id)) e("BR-21", "Line identifier (BT-126) is required", `${p}.id`);
     if (!l.name) e("BR-25", "Line item name is required", `${p}.name`);
     if (!(l.quantity > 0) && inv.typeCode !== "381") e("BR-22", "Line quantity must be > 0", `${p}.quantity`);
     if (l.lineNet !== undefined && Math.abs(l.lineNet - r2(l.quantity * l.unitPrice)) > 0.01)
@@ -132,8 +219,9 @@ export function check(inv: Invoice): Issue[] {
 /** check() plus the rules of one output profile. For "xrechnung": BR-DE-1/2/3/4/5/6/7/8/9/15 and the
  *  seller/buyer electronic address (PEPPOL-EN16931-R020/R010). The other profiles add nothing. */
 export function checkProfile(inv: Invoice, profile: CiiProfile): Issue[] {
+  if (!PROFILES.includes(profile)) throw new Error(`Unknown profile: ${String(profile)}`);
   const out = check(inv);
-  if (profile !== "xrechnung") return out;
+  if (profile !== "xrechnung" || out.some((i) => i.rule === "MODEL") || !inv.lines?.length) return out;
   const e = (rule: string, message: string, path?: string) => out.push({ rule, severity: "error", message, path });
   const s = inv.seller, b = inv.buyer;
   if (inv.lines.some((l) => l.vatCategory === "O")) e("BR-DE-14", "XRechnung requires a VAT rate (BT-119) in every breakdown, which category O cannot carry", "lines");
