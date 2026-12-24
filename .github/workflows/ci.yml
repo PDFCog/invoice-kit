@@ -1,0 +1,101 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+
+env:
+  # Versions below are the ones the download URLs/asset names were checked against and the validators were run with.
+  MUSTANG_VERSION: "2.27.0"
+  KOSIT_VERSION: "1.6.3"
+  KOSIT_CONFIG_TAG: "v2026-08-31"
+  KOSIT_CONFIG_ZIP: "xrechnung-3.0.2-validator-configuration-2026-08-31.zip"
+  VERAPDF_VERSION: "1.28.2"
+  VERAPDF_SERIES: "1.28"
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { node: [20, 22] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}", cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck
+      - run: node scripts/gen-schema.mjs --check
+      - name: PDF/A-3b fixture is reproducible from its generator
+        run: |
+          node scripts/make-pdfa3b-fixture.mjs "$RUNNER_TEMP/base-pdfa3b.pdf"
+          cmp "$RUNNER_TEMP/base-pdfa3b.pdf" test/fixtures/base-pdfa3b.pdf
+      - run: npm test
+
+  validate:
+    needs: build-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - run: npm ci
+      - run: npm run build
+
+      - name: Cache validators
+        id: cache-tools
+        uses: actions/cache@v4
+        with:
+          path: .tools
+          key: tools-mustang${{ env.MUSTANG_VERSION }}-kosit${{ env.KOSIT_VERSION }}-${{ env.KOSIT_CONFIG_TAG }}-verapdf${{ env.VERAPDF_VERSION }}-v2
+
+      - name: Download validators (pinned)
+        if: steps.cache-tools.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p .tools/mustang .tools/kosit .tools/verapdf-dl
+          curl -fsSL -o .tools/mustang/Mustang-CLI.jar \
+            "https://github.com/ZUGFeRD/mustangproject/releases/download/core-${MUSTANG_VERSION}/Mustang-CLI-${MUSTANG_VERSION}.jar"
+          curl -fsSL -o .tools/kosit/validator-${KOSIT_VERSION}-standalone.jar \
+            "https://github.com/itplr-kosit/validator/releases/download/v${KOSIT_VERSION}/validator-${KOSIT_VERSION}-standalone.jar"
+          curl -fsSL -o .tools/kosit/config.zip \
+            "https://github.com/itplr-kosit/validator-configuration-xrechnung/releases/download/${KOSIT_CONFIG_TAG}/${KOSIT_CONFIG_ZIP}"
+          mkdir -p .tools/kosit/config && unzip -q .tools/kosit/config.zip -d .tools/kosit/config
+          curl -fsSL -o .tools/verapdf-dl/installer.zip \
+            "https://software.verapdf.org/releases/${VERAPDF_SERIES}/verapdf-greenfield-${VERAPDF_VERSION}-installer.zip"
+          unzip -q .tools/verapdf-dl/installer.zip -d .tools/verapdf-dl
+          cat > .tools/verapdf-dl/auto-install.xml <<XML
+          <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+          <AutomatedInstallation langpack="eng">
+            <com.izforge.izpack.panels.htmlhello.HTMLHelloPanel id="welcome"/>
+            <com.izforge.izpack.panels.target.TargetPanel id="install_dir"><installpath>$PWD/.tools/verapdf</installpath></com.izforge.izpack.panels.target.TargetPanel>
+            <com.izforge.izpack.panels.packs.PacksPanel id="sdk_pack_select"><pack index="0" name="veraPDF Runtime" selected="true"/><pack index="1" name="veraPDF Mac and *nix Scripts" selected="true"/><pack index="2" name="veraPDF Validation model" selected="true"/><pack index="3" name="veraPDF Documentation" selected="false"/><pack index="4" name="veraPDF Sample Plugins" selected="false"/></com.izforge.izpack.panels.packs.PacksPanel>
+            <com.izforge.izpack.panels.install.InstallPanel id="install"/>
+            <com.izforge.izpack.panels.finish.FinishPanel id="finish"/>
+          </AutomatedInstallation>
+          XML
+          java -DINSTALL_PATH="$PWD/.tools/verapdf" -jar "$(ls .tools/verapdf-dl/verapdf-greenfield-*/verapdf-izpack-installer-*.jar)" .tools/verapdf-dl/auto-install.xml
+          rm -rf .tools/verapdf-dl .tools/kosit/config.zip
+
+      - name: Locate validators
+        run: |
+          {
+            echo "MUSTANG_JAR=$PWD/.tools/mustang/Mustang-CLI.jar"
+            echo "KOSIT_JAR=$(ls $PWD/.tools/kosit/validator-*-standalone.jar | head -1)"
+            echo "KOSIT_SCENARIOS=$(find $PWD/.tools/kosit/config -name scenarios.xml | head -1)"
+            echo "VERAPDF=$PWD/.tools/verapdf/verapdf"
+          } >> "$GITHUB_ENV"
+
+      - name: veraPDF embed tests (embed into the PDF/A-3b fixture, veraPDF flavour 3b)
+        run: npx vitest run test/embed.test.ts   # VERAPDF is set, so the veraPDF describe block runs
+
+      - name: Validate generated XML/PDF (Mustang, veraPDF 3b, KoSIT)
+        env:
+          STRICT: "1"
+        run: scripts/validate-ci.sh out/validate
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: validation-output, path: out/validate, if-no-files-found: ignore }

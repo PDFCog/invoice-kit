@@ -7,6 +7,7 @@
 **E-invoices for TypeScript. Write, read and check Factur-X, ZUGFeRD and XRechnung.**
 
 [![npm](https://img.shields.io/npm/v/%40pdfcog%2Finvoice-kit?color=cb3837&logo=npm)](https://www.npmjs.com/package/@pdfcog/invoice-kit)
+[![CI](https://github.com/PDFCog/invoice-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/PDFCog/invoice-kit/actions/workflows/ci.yml)
 [![types](https://img.shields.io/badge/types-included-3178c6?logo=typescript&logoColor=white)](src/model.ts)
 [![node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)](package.json)
 [![validated](https://img.shields.io/badge/validated-Mustang%20%C2%B7%20KoSIT%20%C2%B7%20veraPDF-success)](docs/validation.md)
@@ -203,7 +204,7 @@ fixture is also written in every profile and run through the validators that the
 | [KoSIT validator](https://github.com/itplr-kosit/validator) 1.6.3 with the XRechnung 3.0.2 configuration | XRechnung, the official German rule set | 5 of 5 accepted |
 | [veraPDF](https://verapdf.org/) 1.28.2 | PDF/A-3b conformance of the hybrid PDFs | 12 of 12 pass |
 
-How to run them yourself: [docs/validation.md](docs/validation.md).
+All three run in [CI](.github/workflows/ci.yml) on every push. How to run them yourself: [docs/validation.md](docs/validation.md).
 
 ## What it does not do
 
