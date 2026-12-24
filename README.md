@@ -64,6 +64,8 @@ npx @pdfcog/invoice-kit check invoice.json
 npx @pdfcog/invoice-kit write invoice.json --profile factur-x-en16931 -o factur-x.xml
 ```
 
+The package is an ES module with its own types, so use `import`.
+
 ## What you get
 
 | You want to | Use |
@@ -80,6 +82,8 @@ npx @pdfcog/invoice-kit write invoice.json --profile factur-x-en16931 -o factur-
 ## Examples
 
 Each one is a file in [`examples/`](examples) that you can run as is. The output shown is the real output.
+The `invoice` in them is [`examples/invoice.json`](examples/invoice.json): the quick start invoice with
+addresses and a second line (two books at 25.00, 7 % VAT).
 
 ### Catch a broken invoice before it leaves
 
@@ -101,7 +105,7 @@ error BR-CO-14 [totals.taxTotal]: Tax total 3.5 != 193.5
 error BR-CO-15 [totals.grandTotal]: Grand total 1053.5 != 1200
 ```
 
-Hold the same invoice to the German public-sector rules with `checkProfile(invoice, "xrechnung")`:
+Hold the original, valid invoice to the German public-sector rules with `checkProfile(invoice, "xrechnung")`:
 
 ```text
 error BR-DE-15 [buyerReference]: Buyer reference (BT-10) is required
@@ -131,7 +135,9 @@ const pdf = await embedInPdf(
 writeFileSync("invoice.pdf", pdf);
 
 // Reading works on any Factur-X, ZUGFeRD or XRechnung PDF.
-const back = readCii(await extractFromPdf(pdf));
+const xml = await extractFromPdf(pdf);            // null when the PDF carries no invoice
+if (!xml) throw new Error("no invoice XML in this PDF");
+const back = readCii(xml);
 console.log(back.number, back.seller.name, "->", back.buyer.name, back.totals);
 ```
 
@@ -157,7 +163,8 @@ Full file: [`examples/embed-and-read.mjs`](examples/embed-and-read.mjs)
 invoice-kit check <invoice.json> [--profile <profile>]
 invoice-kit write <invoice.json> --profile <profile> -o <out.xml>
 invoice-kit read  <file.xml|file.pdf>
-invoice-kit embed <in.pdf> <invoice.json> --profile <profile> -o <out.pdf>
+invoice-kit embed <in.pdf> <invoice.json> --profile <profile> -o <out.pdf> [--force-pdfa-claim]
+invoice-kit --help
 ```
 
 | Exit code | Meaning |

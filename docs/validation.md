@@ -15,7 +15,7 @@ PDF/A-3b base, and validated:
 | [KoSIT validator](https://github.com/itplr-kosit/validator) + [XRechnung configuration](https://github.com/itplr-kosit/validator-configuration-xrechnung) | 1.6.3, configuration 3.0.2 (2026-08-31) | Every XRechnung XML | 5 of 5 accepted |
 | [veraPDF](https://verapdf.org/) | 1.28.2 | Every hybrid PDF, flavour 3b | 12 of 12 pass |
 
-The fixtures cover each VAT category: standard and reduced rates, zero rated, exempt, reverse charge,
+The fixtures cover standard and reduced rates, zero rated, exempt, reverse charge,
 intra-community supply, and a full XRechnung invoice.
 
 ## Run them yourself

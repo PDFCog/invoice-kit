@@ -1,7 +1,7 @@
 # The invoice model
 
 One plain object describes an invoice. The TypeScript types are in [`src/model.ts`](../src/model.ts) and a
-JSON Schema is in [`schema/invoice.schema.json`](../schema/invoice.schema.json) (also `import schema from "@pdfcog/invoice-kit/schema"`).
+JSON Schema is in [`schema/invoice.schema.json`](../schema/invoice.schema.json) (also `import schema from "@pdfcog/invoice-kit/schema" with { type: "json" }`).
 
 Conventions:
 
