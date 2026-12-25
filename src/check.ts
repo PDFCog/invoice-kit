@@ -207,7 +207,9 @@ export function check(inv: Invoice): Issue[] {
   if (inv.totals) {
     const c = computeTotals(inv);
     const t = inv.totals;
-    const bad = (a: number, x: number) => !(Math.abs(a - x) <= 0.01);
+    // EN 16931 BR-CO-10, -13, -14 and -15 are equalities of amounts with two decimals: compared in whole cents, no tolerance
+    // (KoSIT and Mustang refuse a one-cent difference; a float difference like 193.51 - 193.5 must not decide it).
+    const bad = (a: number, x: number) => !(Math.round(a * 100) === Math.round(x * 100));
     if (bad(t.lineNet, c.lineNet)) e("BR-CO-10", `Sum of line nets ${c.lineNet} != ${t.lineNet}`, "totals.lineNet");
     if (bad(t.taxBasis, c.taxBasis)) e("BR-CO-13", `Tax basis ${c.taxBasis} != ${t.taxBasis}`, "totals.taxBasis");
     if (bad(t.taxTotal, c.taxTotal)) e("BR-CO-14", `Tax total ${c.taxTotal} != ${t.taxTotal}`, "totals.taxTotal");
