@@ -6,6 +6,11 @@ import { join } from "node:path";
 describe.skipIf(!existsSync("dist/cli.js"))("cli (built)", () => {
   const run = (...a: string[]) => spawnSync("node", ["dist/cli.js", ...a], { encoding: "utf8" });
   it("check ok -> 0", () => expect(run("check", "test/fixtures/full.json").status).toBe(0));
+  it("--version prints the package version", () => {
+    const r = run("--version");
+    expect(r.status).toBe(0);
+    expect(r.stdout.trim()).toMatch(/^\d+\.\d+\.\d+$/);
+  });
   it("usage -> 2", () => { expect(run().status).toBe(2); expect(run("nope").status).toBe(2); expect(run("write", "x.json").status).toBe(2); });
   it("check --profile applies the profile's rules", () => {
     expect(run("check", "test/fixtures/minimal.json").status).toBe(0);

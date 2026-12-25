@@ -21,16 +21,32 @@ message from invoice-kit can be looked up in the standard, and matches what the 
 
 ## Core rules: `check(invoice)`
 
+### Shape of the input
+
+An invoice often arrives as parsed JSON, where the TypeScript types promise nothing. `check()` looks at the
+shape first and reports every problem with the rule id `MODEL`, which is invoice-kit's own and not part of
+EN 16931. When there is a `MODEL` issue, the rules below are not run.
+
+| Rule | What is checked |
+|---|---|
+| `MODEL` | The invoice, the parties, their addresses and each line are objects; `lines` is an array. |
+| `MODEL` | Text fields are strings. Quantities, prices, rates and totals are finite numbers, at most 1,000,000,000,000. |
+| `MODEL` | `vatCategory` and `typeCode` are known codes, and `dueDate` is a real date. |
+
+`check()` never throws. `writeCii()` throws `Invalid invoice: …` for an invoice with a `MODEL` issue, so a
+value such as `NaN` or `"100"` can never end up in a file.
+
 ### Required fields
 
 | Rule | What is checked |
 |---|---|
 | `BR-2` | Invoice number is present. |
-| `BR-3` | Issue date is `YYYY-MM-DD`. |
+| `BR-3` | Issue date is a real date, written `YYYY-MM-DD`. |
 | `BR-5` | Currency is a three-letter ISO 4217 code. |
 | `BR-6`, `BR-7` | Seller name and buyer name are present. |
 | `BR-9`, `BR-11` | Seller country and buyer country are present. |
 | `BR-16` | There is at least one line. |
+| `BR-21` | Each line has an id. |
 | `BR-22` | Line quantity is above 0 (not applied to credit notes, `typeCode` 381). |
 | `BR-25` | Each line has a name. |
 | `BR-27` | Unit price is not negative. |
@@ -73,7 +89,8 @@ The tolerance is one cent. Totals are only checked when you supply them.
 
 ## XRechnung rules: `checkProfile(invoice, "xrechnung")`
 
-`checkProfile` runs everything above and then the rules of one profile. The two Factur-X / ZUGFeRD
+`checkProfile` runs everything above and then the rules of one profile. It throws for a profile name it
+does not know. The two Factur-X / ZUGFeRD
 profiles add nothing. `xrechnung` adds:
 
 | Rule | What is checked |

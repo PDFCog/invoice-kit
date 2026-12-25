@@ -64,13 +64,13 @@ npx @pdfcog/invoice-kit check invoice.json
 npx @pdfcog/invoice-kit write invoice.json --profile factur-x-en16931 -o factur-x.xml
 ```
 
-The package is an ES module with its own types, so use `import`.
+The package is an ES module with its own types. Use `import`; on Node 22.12 and later `require()` works too.
 
 ## What you get
 
 | You want to | Use |
 |---|---|
-| **Check** | `check(invoice)` returns every broken rule with its official id (`BR-CO-15`, `BR-AE-10`, …), a message and the path of the field. `checkProfile(invoice, "xrechnung")` adds the German `BR-DE` rules. |
+| **Check** | `check(invoice)` never throws. It returns every broken rule with its official id (`BR-CO-15`, `BR-AE-10`, …), a message and the path of the field. `checkProfile(invoice, "xrechnung")` adds the German `BR-DE` rules. |
 | **Write** | `writeCii(invoice, profile)` writes UN/CEFACT Cross Industry Invoice XML for Factur-X, ZUGFeRD and XRechnung 3.0. |
 | **Read** | `readCii(xml)` parses that XML back into the `Invoice` type. |
 | **Embed** | `embedInPdf(pdf, xml)` attaches the XML to a PDF/A-3 file with the Factur-X metadata, keeping every existing attachment and metadata property. |
@@ -164,7 +164,7 @@ invoice-kit check <invoice.json> [--profile <profile>]
 invoice-kit write <invoice.json> --profile <profile> -o <out.xml>
 invoice-kit read  <file.xml|file.pdf>
 invoice-kit embed <in.pdf> <invoice.json> --profile <profile> -o <out.pdf> [--force-pdfa-claim]
-invoice-kit --help
+invoice-kit --help | --version
 ```
 
 | Exit code | Meaning |

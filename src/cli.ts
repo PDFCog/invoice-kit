@@ -45,7 +45,12 @@ const out = (o: string | undefined, cmd: string) => { if (!o) throw new UsageErr
 
 async function run(argv: string[]): Promise<void> {
   const [cmd, ...rest] = argv;
-  if (!cmd || cmd === "-h" || cmd === "--help") { console.log(USAGE); if (!cmd) throw new UsageError("missing command"); return; }
+  if (!cmd) throw new UsageError("missing command");
+  if (cmd === "-h" || cmd === "--help") { console.log(USAGE); return; }
+  if (cmd === "-v" || cmd === "--version") {
+    console.log((JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version);
+    return;
+  }
   let parsed;
   try {
     parsed = parseArgs({ args: rest, allowPositionals: true, options: {

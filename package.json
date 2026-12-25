@@ -1,6 +1,6 @@
 {
   "name": "@pdfcog/invoice-kit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Write, read and check EN 16931 e-invoices in TypeScript: Factur-X, ZUGFeRD and XRechnung (CII), with PDF/A-3 embedding and a CLI.",
   "keywords": [
     "e-invoice",
@@ -34,7 +34,8 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./schema": "./schema/invoice.schema.json",
     "./package.json": "./package.json"

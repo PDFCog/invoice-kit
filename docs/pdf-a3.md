@@ -71,4 +71,4 @@ if (xml) console.log(readCii(xml));
 ```
 
 `extractFromPdf` looks for an attachment named `factur-x.xml` or `xrechnung.xml`. It does not need the PDF
-to be valid PDF/A.
+to be valid PDF/A. A file that is damaged or is not a PDF makes both functions throw an error that says so.

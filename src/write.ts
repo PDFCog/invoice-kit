@@ -1,5 +1,5 @@
 import type { CiiProfile, Invoice, InvoiceLine, Party } from "./model.js";
-import { computeBreakdown, computeTotals } from "./check.js";
+import { assertWritable, computeBreakdown, computeTotals } from "./check.js";
 
 export type { CiiProfile } from "./model.js";
 
@@ -65,6 +65,7 @@ function tradeTax(o: { calc?: string; basis?: string; cat: string; rate: number;
 export function writeCii(inv: Invoice, profile: CiiProfile): string {
   const guideline = GUIDELINE_IDS[profile];
   if (!guideline) throw new Error(`Unknown profile: ${String(profile)}`);
+  assertWritable(inv);
   if (profile === "xrechnung" && !inv.buyerReference?.trim()) {
     throw new Error("XRechnung requires buyerReference (BT-10)");
   }

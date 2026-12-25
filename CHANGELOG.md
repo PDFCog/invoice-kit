@@ -4,6 +4,20 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
+## 0.1.1
+
+- `check()` no longer throws on input that does not match the types (parsed JSON with a string where a
+  number belongs, `NaN`, a missing address, `null`). It reports each problem as a `MODEL` issue with its path.
+- `writeCii()` refuses such an invoice with `Invalid invoice: …`. Before, it could write `NaN` into the XML.
+- `BR-3` and the delivery date now need a real calendar date (`2026-02-30` is rejected). New rule `BR-21`:
+  each line needs an id.
+- `checkProfile()` throws for an unknown profile name.
+- `embedInPdf()` and `extractFromPdf()` give one clear error for a damaged PDF.
+- For valid invoices nothing changes: every fixture writes byte-identical XML and PDF to 0.1.0.
+- `require("@pdfcog/invoice-kit")` now works on Node 22.12 and later. `import` works on every supported version.
+- CLI: `invoice-kit --version`. Running it with no command prints the usage once.
+- Docs: the README examples now type check as written, and the JSON Schema import shows the import attribute.
+
 ## 0.1.0
 
 First public release.
