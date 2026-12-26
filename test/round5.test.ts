@@ -42,6 +42,7 @@ describe("declared totals inside the tolerance are written as declared", () => {
       const tax = Math.round((c.taxTotal + off) * 100) / 100, t = { lineNet: c.lineNet, taxBasis: c.taxBasis, taxTotal: tax, grandTotal: Math.round((c.taxBasis + tax) * 100) / 100 };
       const w = { ...i, totals: t };
       expect(errs(w)).toEqual([]);
+      expect(writtenFigures(w).problem).toBeUndefined();
       const f = figures(writeCii(w, "factur-x-en16931"));
       expect(f.rows.reduce((a, x) => a + Math.round(Number(x) * 100), 0)).toBe(Math.round(tax * 100));
       expect(f.tax).toEqual([tax.toFixed(2)]);
@@ -49,8 +50,8 @@ describe("declared totals inside the tolerance are written as declared", () => {
       expect(errs({ ...readCii(writeCii(w, "factur-x-en16931")), seller: i.seller, buyer: i.buyer })).toEqual([]);
     }
     // a higher total has no row below a half cent to go up: refused, not forced
-    const up = { ...i, totals: { lineNet: c.lineNet, taxBasis: c.taxBasis, taxTotal: c.taxTotal + 0.01, grandTotal: Math.round((c.grandTotal + 0.01) * 100) / 100 } };
-    expect(errs(up).length).toBeGreaterThan(0);
+    const up = { ...i, totals: { lineNet: c.lineNet, taxBasis: c.taxBasis, taxTotal: Math.round((c.taxTotal + 0.01) * 100) / 100, grandTotal: Math.round((c.grandTotal + 0.01) * 100) / 100 } };
+    expect(writtenFigures(up).problem).toBeDefined(); // validate keeps its one-cent band (a warning); only writing is strict
   });
   it("outside the tolerance: still an error, and the file keeps the computed figures", () => {
     const bad = base([row("1", 1, 64.5)], { lineNet: 64.5, taxBasis: 64.5, taxTotal: 4.5, grandTotal: 69 });
@@ -112,10 +113,10 @@ describe("the cent goes on the row where it is a rounding", () => {
   });
   it("a row exact to the cent is never moved; a total that needs it is refused", () => {
     const w = base([row("1", 1, 100, 19), row("2", 1, 100, 7)], { lineNet: 200, taxBasis: 200, taxTotal: 25.99, grandTotal: 225.99 });
-    expect(errs(w).length).toBeGreaterThan(0);
+    expect(writtenFigures(w).problem).toBeDefined();
   });
   it("a single row declared 4.53 for 64.50 at 7 % (exact 4.515) is refused", () => {
-    expect(errs(base([row("1", 1, 64.5)], { lineNet: 64.5, taxBasis: 64.5, taxTotal: 4.53, grandTotal: 69.03 })).length).toBeGreaterThan(0);
+    expect(writtenFigures(base([row("1", 1, 64.5)], { lineNet: 64.5, taxBasis: 64.5, taxTotal: 4.53, grandTotal: 69.03 })).problem).toBeDefined();
   });
   it("5,000 multi-row invoices with totals and rows computed the JavaScript Math.round way: every written row is the client's row, and none is outside floor/ceil", () => {
     let seed = 11;
@@ -168,4 +169,72 @@ describe("amount due, empty and padded amounts", () => {
     expect(() => readCii(xml.replace(">119.00<", ">\u00a0119.00<"))).toThrow(/invalid number/);
     expect(readCii(xml.replace(">119.00<", ">\n 119.00 \t<")).totals?.grandTotal).toBe(119);
   });
+});
+
+// Credit notes (negative quantities) and every way a client rounds: the written rows are the exact tax rounded down or up, whatever the sign.
+describe("credit notes and rounding modes", () => {
+  const credit = (lines: Invoice["lines"], totals?: Invoice["totals"]) => ({ ...base(lines, totals), typeCode: "381" });
+  const jsRows = (i: Invoice) => figures(writeCii(i, "factur-x-en16931")).rows;
+  it("QA repro: -64.50 at 7 % and -100.23 at 19 % with a client that rounded each row down: -4.52 and -19.05", () => {
+    const i = credit([row("1", -1, 64.5, 7), row("2", -1, 100.23, 19)], { lineNet: -164.73, taxBasis: -164.73, taxTotal: -23.57, grandTotal: -188.3 });
+    expect(writtenFigures(i).problem).toBeUndefined();
+    expect(jsRows(i)).toEqual(["-4.52", "-19.05"]);
+  });
+  it("a single credit row declared -4.53 for -64.50 at 7 % (exact -4.515) is refused; -4.52 and -4.51 are written", () => {
+    const t = (tax: number) => ({ lineNet: -64.5, taxBasis: -64.5, taxTotal: tax, grandTotal: Math.round((-64.5 + tax) * 100) / 100 });
+    expect(writtenFigures(credit([row("1", -1, 64.5)], t(-4.53))).problem).toBeDefined();
+    expect(jsRows(credit([row("1", -1, 64.5)], t(-4.52)))).toEqual(["-4.52"]);
+    expect(jsRows(credit([row("1", -1, 64.5)], t(-4.51)))).toEqual(["-4.51"]);
+  });
+  it("validate of an invoice without rows keeps the one-cent band: 2 x 603.50 at 7 % with tax 84.50 is valid with a warning", () => {
+    const i = base([row("1", 1, 603.5), row("2", 1, 603.5)], { lineNet: 1207, taxBasis: 1207, taxTotal: 84.5, grandTotal: 1291.5 });
+    expect(errs(i)).toEqual([]);
+    expect(check(i).some((x) => x.rule === "BR-CO-14" && x.severity === "warning")).toBe(true);
+  });
+  it("due: null is not declared", () => {
+    const i = base([row("1", 1, 100, 19)], { lineNet: 100, taxBasis: 100, taxTotal: 19, grandTotal: 119, due: null as any });
+    expect(check(i).some((x) => x.rule === "BR-CO-16")).toBe(false);
+  });
+
+  const floorDiv = (a: bigint, b: bigint) => { const q = a / b; return a % b < 0n ? q - 1n : q; };
+  const modes: Record<string, (n: bigint, den: bigint) => bigint> = {
+    "round down": (n, d) => floorDiv(n, d),
+    "truncation": (n, d) => n / d,
+    "Math.round": (n, d) => floorDiv(2n * n + d, 2n * d), // half toward +infinity
+    "half even": (n, d) => { const f = floorDiv(n, d), r = n - f * d; return 2n * r < d ? f : 2n * r > d ? f + 1n : f % 2n === 0n ? f : f + 1n; },
+  };
+  const RATES = [19, 7, 21, 5.5, 16, 10, 20];
+  for (const kind of ["credit note", "invoice"]) {
+    for (const [mode, rnd1] of Object.entries(modes)) {
+      it(`${kind}, client rounds by ${mode} (3,000): every written row is floor or ceil of the exact tax, rows add up to the header, nothing refused`, () => {
+        let seed = 17 + mode.length;
+        const rnd = (n: number) => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed % n; };
+        let moved = 0;
+        for (let n = 0; n < 3000; n++) {
+          const sign = kind === "credit note" ? -1 : 1;
+          const lines = Array.from({ length: 1 + rnd(4) }, (_, k) => {
+            const cents = [6450, 4250, 2150, 7300, 10023, 401 + rnd(30000)][rnd(6)]!;
+            return row(String(k + 1), sign, cents / 100, RATES[rnd(7)]!);
+          });
+          const byRate = new Map<number, bigint>();
+          for (const l of lines) byRate.set(l.vatRate, (byRate.get(l.vatRate) ?? 0n) + BigInt(Math.round(sign * l.unitPrice * 100)));
+          let tax = 0n, net = 0n;
+          for (const [r, b] of byRate) { tax += rnd1(b * BigInt(Math.round(r * 10)), 1000n); net += b; }
+          const i = (kind === "credit note" ? credit : base)(lines, { lineNet: Number(net) / 100, taxBasis: Number(net) / 100, taxTotal: Number(tax) / 100, grandTotal: Number(net + tax) / 100 });
+          const w = writtenFigures(i);
+          expect(w.problem, `${kind} ${n} ${JSON.stringify(lines.map((l) => [l.unitPrice, l.vatRate]))}`).toBeUndefined();
+          let sum = 0n;
+          for (const r of w.rows) {
+            const b = BigInt(Math.round(r.basis * 100)), ex = b * BigInt(Math.round(r.rate * 10)), lo = floorDiv(ex, 1000n), hi = ex % 1000n === 0n ? lo : lo + 1n, got = BigInt(Math.round(r.tax * 100));
+            expect(got >= lo && got <= hi, `${kind} ${n} row ${r.rate} %: ${r.tax} is not floor/ceil of ${Number(ex) / 1000}`).toBe(true);
+            sum += got;
+          }
+          expect(sum).toBe(tax);
+          if (w.how === "placed") moved++;
+          expect(errs(i)).toEqual([]);
+        }
+        expect(moved).toBeGreaterThanOrEqual(0);
+      });
+    }
+  }
 });
