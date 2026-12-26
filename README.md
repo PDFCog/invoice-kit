@@ -164,6 +164,7 @@ invoice-kit check <invoice.json> [--profile <profile>]
 invoice-kit write <invoice.json> --profile <profile> -o <out.xml>
 invoice-kit read  <file.xml|file.pdf>
 invoice-kit embed <in.pdf> <invoice.json> --profile <profile> -o <out.pdf> [--force-pdfa-claim]
+invoice-kit mcp                (MCP server for AI agents, see below)
 invoice-kit --help | --version
 ```
 
