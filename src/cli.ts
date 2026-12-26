@@ -9,6 +9,8 @@ const USAGE = `Usage:
   invoice-kit read  <file.xml|file.pdf>
   invoice-kit embed <in.pdf> <invoice.json> --profile <profile> -o <out.pdf> [--force-pdfa-claim]
     (in.pdf must already be PDF/A-3; embed refuses a base that does not claim PDF/A-3 unless --force-pdfa-claim)
+  invoice-kit mcp
+    (run as an MCP server for AI agents over stdin and stdout)
 Exit codes: 0 ok, 1 invalid, 2 usage error`;
 
 const PROFILES = ["factur-x-en16931", "zugferd-en16931", "xrechnung"];
@@ -49,6 +51,11 @@ async function run(argv: string[]): Promise<void> {
   if (cmd === "-h" || cmd === "--help") { console.log(USAGE); return; }
   if (cmd === "-v" || cmd === "--version") {
     console.log((JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version);
+    return;
+  }
+  if (cmd === "mcp") {
+    const { serve } = await import("./mcp.js");
+    await serve();
     return;
   }
   let parsed;

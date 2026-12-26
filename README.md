@@ -176,6 +176,30 @@ invoice-kit --help | --version
 `write` and `embed` check the invoice first and refuse one that breaks a rule, so a bad invoice never
 becomes a file. `read` prints the invoice as JSON, from XML or straight from a PDF.
 
+## Use it from an AI agent
+
+invoice-kit runs as an MCP server, so Claude, Cursor and other agents can check, write and read e-invoices
+without you writing glue code. No extra dependencies.
+
+```json
+{ "mcpServers": { "invoice-kit": { "command": "npx", "args": ["-y", "@pdfcog/invoice-kit", "mcp"] } } }
+```
+
+Tools: `check_invoice` (EN 16931 arithmetic, VAT, IBAN, profile rules, each issue with a rule id and field path),
+`write_invoice_xml`, `read_invoice` and `embed_invoice_pdf`. It reads and writes local files, so it needs no upload.
+
+To give the same tools to a model API directly:
+
+```ts
+import { anthropicTools, openaiTools, runTool } from "@pdfcog/invoice-kit/ai";
+
+const response = await anthropic.messages.create({ model, tools: anthropicTools(), messages });
+// for each tool_use block: const result = await runTool(block.name, block.input);
+```
+
+`read_invoice` only reads invoices that already carry XML. For plain PDFs and scans, connect the hosted
+[PDFCog MCP server](https://pdfcog.com/docs/ai-onboarding/) (`https://api.pdfcog.com/mcp`) next to it.
+
 ## Profiles
 
 | Profile | What it writes | Embedded as |
