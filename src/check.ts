@@ -42,24 +42,86 @@ export function computeTotals(inv: Invoice) {
   return { lineNet, taxBasis: lineNet, taxTotal, grandTotal: fromCents(cents(dec(lineNet)) + cents(dec(taxTotal))) };
 }
 
+const floorDiv = (a: bigint, b: bigint): bigint => { const q = a / b; return a % b < 0n ? q - 1n : q; };
+/** The exact VAT of a row, unrounded, as floor cents and what is left over (rem / den of a cent). A row is "whole" when rem is 0. */
+function exactTax(basis: number, rate: number) {
+  const r = dec(rate), den = 100n * 10n ** BigInt(r.s), n = cents(dec(basis)) * r.v, floor = floorDiv(n, den);
+  return { floor, rem: n - floor * den, den };
+}
+const standardRated = (g: TaxBreakdownRow) => g.category === "S" && g.rate !== 0;
+
+export interface WrittenFigures {
+  rows: TaxBreakdownRow[];
+  totals: ReturnType<typeof computeTotals>;
+  /** How the VAT rows were fixed: computed (no declared tax), rows (the caller's own rows), emulated (a client that rounds with Math.round), placed (the cents of the difference put where they are a rounding). */
+  how: "computed" | "rows" | "emulated" | "placed";
+  /** Why the declared figures cannot be written (the file would not state what the caller declared); the computed figures are returned. */
+  problem?: string;
+}
+const rowKey = (g: { category: string; rate: number; exemptionReason?: string; exemptionReasonCode?: string }) =>
+  JSON.stringify([g.category, g.category === "O" ? 0 : g.rate, g.exemptionReason?.trim() ?? "", g.exemptionReasonCode?.trim() ?? ""]);
+
 /**
- * The figures a file states. Normally the computed ones. When the caller declared a tax total that is within the BR-CO-17 tolerance of the
- * computed one (at most one cent for every standard-rated row, and the grand total following as basis + tax), the file states the declared
- * figures, so it equals the caller's books: the difference is placed on the standard-rated rows, one cent each, in order, so the rows still add
- * up to the header (BR-CO-14) and each stays within a cent of basis x rate (BR-CO-17). Outside the tolerance the computed figures are written
- * (check() reports it as an error).
+ * The figures a file states. Normally the computed ones. When the caller declared a tax total that differs from the computed one, the file states the
+ * declared figures (so it equals the caller's books) only where that is a legitimate rounding: every standard-rated row is the exact tax (basis x rate,
+ * unrounded) rounded down or up to the cent, never anything else, the rows add up to the header (BR-CO-14) and the grand total is basis + tax.
+ *  1. Rows the caller declared (totals.rows) are written exactly, when each is such a rounding and they add up to the declared tax total.
+ *  2. Else rows rounded the way a JavaScript client does, Math.round(basis * rate / 100 * 100) / 100, when they add up to the declared tax total.
+ *  3. Else each cent of the difference goes on a row where it is a rounding: for a lower total a row whose exact tax is at or above a half cent (the
+ *     computed row went up), for a higher one a row below a half cent; the rows nearest to the half cent first. A whole-cent row is never moved.
+ * Otherwise `problem` says why, and the computed figures are returned.
  */
-export function writtenFigures(inv: Invoice): { rows: TaxBreakdownRow[]; totals: ReturnType<typeof computeTotals> } {
+export function writtenFigures(inv: Invoice): WrittenFigures {
   const rows = computeBreakdown(inv), totals = computeTotals(inv), t = inv.totals;
-  if (!t || t.taxTotal === undefined || t.grandTotal === undefined) return { rows, totals };
-  const off = cents(dec(t.taxTotal)) - cents(dec(totals.taxTotal));
-  const standard = rows.map((g, i) => (g.category === "S" && g.rate !== 0 ? i : -1)).filter((i) => i >= 0);
-  const size = off < 0n ? -off : off;
-  if (off === 0n || size > BigInt(standard.length)) return { rows, totals };
-  if (!sameCents(t.grandTotal, cents(dec(totals.taxBasis)) + cents(dec(t.taxTotal)))) return { rows, totals };
-  const step = off < 0n ? -1n : 1n;
-  const moved = rows.map((g, i) => (standard.slice(0, Number(size)).includes(i) ? { ...g, tax: fromCents(cents(dec(g.tax)) + step) } : g));
-  return { rows: moved, totals: { ...totals, taxTotal: fromCents(cents(dec(t.taxTotal))), grandTotal: fromCents(cents(dec(totals.taxBasis)) + cents(dec(t.taxTotal))) } };
+  const computed: WrittenFigures = { rows, totals, how: "computed" };
+  if (!t || t.taxTotal === undefined || t.grandTotal === undefined) return computed;
+  const declaredTax = cents(dec(t.taxTotal));
+  const off = declaredTax - cents(dec(totals.taxTotal));
+  const hasRows = Array.isArray(t.rows) && t.rows.length > 0;
+  if (off === 0n && !hasRows) return computed;
+  if (!sameCents(t.grandTotal, cents(dec(totals.taxBasis)) + declaredTax)) return computed; // check() reports BR-CO-15
+  const done = (moved: TaxBreakdownRow[], how: WrittenFigures["how"]): WrittenFigures => ({
+    rows: moved, how,
+    totals: { ...totals, taxTotal: fromCents(declaredTax), grandTotal: fromCents(cents(dec(totals.taxBasis)) + declaredTax) },
+  });
+  const legit = (g: TaxBreakdownRow, tax: bigint): boolean => {
+    if (!standardRated(g)) return tax === 0n;
+    const e = exactTax(g.basis, g.rate);
+    return tax === e.floor || (e.rem !== 0n && tax === e.floor + 1n);
+  };
+  const sum = (xs: bigint[]) => xs.reduce((a, b) => a + b, 0n);
+  // 1. the caller's own rows
+  if (hasRows) {
+    const want = new Map(rows.map((g) => [rowKey(g), g]));
+    const seen = new Set<string>();
+    const out = rows.map((g) => ({ ...g }));
+    for (const r of t.rows!) {
+      const k = rowKey(r), g = want.get(k);
+      if (!g || seen.has(k) || cents(dec(r.basis)) !== cents(dec(g.basis))) return { ...computed, problem: `the VAT row ${r.category} ${r.rate} % you declared does not match the lines` };
+      seen.add(k);
+      const tax = cents(dec(r.tax));
+      if (!legit(g, tax)) return { ...computed, problem: `the declared tax ${r.tax} of the VAT row ${g.category} ${g.rate} % is not the exact tax of ${g.basis} at ${g.rate} % rounded down or up to the cent` };
+      out[rows.indexOf(g)] = { ...g, tax: fromCents(tax) };
+    }
+    if (seen.size !== rows.length) return { ...computed, problem: "the VAT rows you declared miss a row the lines need" };
+    if (sum(out.map((g) => cents(dec(g.tax)))) !== declaredTax) return { ...computed, problem: "the VAT rows you declared do not add up to the declared taxTotal" };
+    return done(out, "rows");
+  }
+  // 2. the way a JavaScript client rounds
+  const js = rows.map((g) => (standardRated(g) ? BigInt(Math.round(Math.round(g.basis * g.rate / 100 * 100) / 100 * 100)) : 0n));
+  if (rows.every((g, i) => legit(g, js[i]!)) && sum(js) === declaredTax) return done(rows.map((g, i) => ({ ...g, tax: fromCents(js[i]!) })), "emulated");
+  // 3. place the cents of the difference
+  const k = off < 0n ? -off : off, step = off < 0n ? -1n : 1n;
+  const cand = rows.map((g, i) => {
+    if (!standardRated(g)) return null;
+    const e = exactTax(g.basis, g.rate), up = 2n * e.rem >= e.den; // the computed row went up
+    if (e.rem === 0n || (step < 0n ? !up : up)) return null;
+    const d = 2n * e.rem - e.den;
+    return { i, dist: d < 0n ? -d : d };
+  }).filter((c): c is { i: number; dist: bigint } => c !== null).sort((a, b) => (a.dist < b.dist ? -1 : a.dist > b.dist ? 1 : a.i - b.i));
+  if (BigInt(cand.length) < k) return { ...computed, problem: `the tax total ${t.taxTotal} is not the computed ${totals.taxTotal} with the rows rounded down or up to the cent` };
+  const pick = new Set(cand.slice(0, Number(k)).map((c) => c.i));
+  return done(rows.map((g, i) => (pick.has(i) ? { ...g, tax: fromCents(cents(dec(g.tax)) + step) } : g)), "placed");
 }
 
 const sellerIdentified = (p: Party) => !blank(p.vatId) || !blank(p.taxRegistration);
@@ -267,7 +329,6 @@ export function check(inv: Invoice): Issue[] {
     // BR-CO-17 lets the tax of a standard-rated row differ from basis x rate within rounding: at most one cent (a half cent rounded the other way).
     // BR-Z-09, BR-E-09 and the like make the tax of every other row 0. The kit sees only the sum of the rows (BR-CO-14), so the sum may differ from
     // the computed one by one cent for every standard-rated row and by nothing for the rest. The sums are exact: BR-CO-15 grand = basis + tax.
-    const band = BigInt(rows.filter((g) => g.category === "S" && g.rate !== 0).length);
     const declared = t.rows;
     const followed = sameCents(t.grandTotal, cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)));
     if (declared && declared.length === 0) e("BR-CO-18", "An invoice needs at least one VAT breakdown row (BG-23)", "totals.rows");
@@ -294,12 +355,13 @@ export function check(inv: Invoice): Issue[] {
     } else {
       const off = cents(dec(t.taxTotal)) - taxTotal;
       if (off !== 0n) {
-        const within = (off < 0n ? -off : off) <= band && followed;
+        const within = followed && writtenFigures(inv).problem === undefined; // a rounding the file can state (writtenFigures)
         const message = `Tax total ${c.taxTotal} != ${t.taxTotal}`;
         if (within) w("BR-CO-14", `${message} (within the BR-CO-17 tolerance: validators accept it, the kit computes half up)`, "totals.taxTotal");
         else e("BR-CO-14", message, "totals.taxTotal");
       }
     }
+    if (t.due !== undefined && !sameCents(t.due, cents(dec(t.grandTotal)))) w("BR-CO-16", `Amount due ${t.due} is not the grand total ${t.grandTotal}: the model has no prepaid amount, so they must be equal`, "totals.due");
     if (!sameCents(t.grandTotal, cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)))) e("BR-CO-15", `Grand total ${fromCents(cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)))} != ${t.grandTotal}`, "totals.grandTotal");
   }
   return out;

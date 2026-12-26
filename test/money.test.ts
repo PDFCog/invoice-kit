@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { check, checkProfile, computeBreakdown, computeTotals, readCii, writeCii, type Invoice } from "../src/index.js";
+import { check, checkProfile, computeBreakdown, computeTotals, readCii, writeCii, writtenFigures, type Invoice } from "../src/index.js";
 
 // An independent decimal calculator for the tests: amounts as strings, scaled integers, half up (away from zero) to the cent.
 const parts = (t: string): [bigint, number] => { const [w, f = ""] = t.split("."); return [BigInt(w + f), f.length]; };
@@ -134,7 +134,7 @@ describe("money is exact decimal arithmetic", () => {
     const t = computeTotals(one);
     const withTax = (tax: number, grand = Math.round((64.5 + tax) * 100) / 100) => { one.totals = { ...t, taxTotal: tax, grandTotal: grand }; return errors(one); };
     expect(withTax(4.51)).toEqual([]);          // the half cent rounded the other way
-    expect(withTax(4.53)).toEqual([]);          // one cent the other way: still within one cent of 4.52
+    expect(withTax(4.53).length, "4.515 is rounded to 4.51 or 4.52, never 4.53").toBeGreaterThan(0);
     expect(withTax(5.52).length, "1.00 off").toBeGreaterThan(0);
     expect(withTax(5.53).length).toBeGreaterThan(0);
     expect(withTax(4.50).length, "two cents off with the grand total following").toBeGreaterThan(0);
@@ -142,7 +142,8 @@ describe("money is exact decimal arithmetic", () => {
     const two = invoice([{ q: "1", p: "64.50", rate: "7" }, { q: "1", p: "42.50", rate: "19" }], false);
     const t2 = computeTotals(two);
     const off = (d: number) => { two.totals = { ...t2, taxTotal: Math.round((t2.taxTotal + d) * 100) / 100, grandTotal: Math.round((t2.grandTotal + d) * 100) / 100 }; return errors(two); };
-    expect(off(0.02)).toEqual([]);              // two rows: one cent each
+    expect(off(-0.02)).toEqual([]);             // two half-cent rows (4.515 and 8.075), both rounded down
+    expect(off(0.02).length, "both rows are already rounded up").toBeGreaterThan(0);
     expect(off(0.03).length).toBeGreaterThan(0);
     expect(off(1.5).length, "1.50 off").toBeGreaterThan(0);
     const zero = invoice([{ q: "1", p: "100.00", rate: "0" }], false);
@@ -190,7 +191,9 @@ describe("money is exact decimal arithmetic", () => {
         i.totals = { ...t, taxTotal: Math.round((t.taxTotal + d) * 100) / 100 };
         expect(errors(i).length, `taxTotal alone ${d}`).toBeGreaterThan(0);
         i.totals = { ...t, taxTotal: Math.round((t.taxTotal + d) * 100) / 100, grandTotal: Math.round((t.grandTotal + d) * 100) / 100 };
-        expect(errors(i).length > 0, `tax and grand together ${d}`).toBe(Math.abs(d) > 0.015);
+        // Two cents is always refused; one cent only where the tax total is a rounding of the rows (writtenFigures can place it).
+        if (Math.abs(d) > 0.015) expect(errors(i).length, `tax and grand together ${d}`).toBeGreaterThan(0);
+        else if (errors(i).length === 0) expect(writtenFigures(i).problem, `tax and grand together ${d}`).toBeUndefined();
       }
     }
   });
