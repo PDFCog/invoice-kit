@@ -100,7 +100,7 @@ describe("a file's VAT rows are checked one by one", () => {
   });
 });
 
-describe("every file create writes validates: prices and quantities with up to 10 decimals", () => {
+describe("every file create writes validates: prices and quantities with any number of decimals", () => {
   it("the repros: 1000 x 1.23456 and 1e-7 x 1e7", () => {
     for (const [q, p] of [[1000, 1.23456], [1e-7, 1e7], [0.000001, 1000000], [3, 0.12345678]] as const) {
       const i = base([line(q, p)]); i.totals = computeTotals(i);
@@ -121,10 +121,5 @@ describe("every file create writes validates: prices and quantities with up to 1
       expect(errs(i), `${q} x ${p}`).toEqual([]);
       expect(errs(viaXml(i)), `${q} x ${p}`).toEqual([]);
     }
-  });
-  it("more than 10 decimals is refused with a clear message", () => {
-    const i = base([line(1, 0.123456789012)]);
-    expect(errs(i).some((x) => /more than 10 decimals/.test(x))).toBe(true);
-    expect(() => writeCii(i, "factur-x-en16931")).toThrow(/decimals/);
   });
 });

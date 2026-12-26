@@ -19,11 +19,10 @@ const amt = (n: number) => {
 };
 /** Quantity and price exactly as given (trimmed, never an exponent form), so that a file always validates against what was declared. */
 const num = (n: number) => {
-  const t = plain(n, MAX_DECIMALS);
-  if (t === null) throw new Error(`Invalid invoice: ${n} has more than ${MAX_DECIMALS} decimals`);
+  const t = plain(n, Infinity);
+  if (t === null) throw new Error(`Invalid invoice: ${n} cannot be written as a number`);
   return t;
 };
-const MAX_DECIMALS = 10;
 
 export function escapeXml(s: string): string {
   return s

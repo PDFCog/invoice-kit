@@ -115,6 +115,7 @@ export function readCii(xml: string): Invoice {
   };
   const type = txt(hdr.TypeCode);
   if (type) inv.typeCode = type as Invoice["typeCode"];
+  else (inv as { typeCodeMissing?: boolean }).typeCodeMissing = true;
   const br = txt(agr.BuyerReference);
   if (br) inv.buyerReference = br;
   const dd = date(tx.ApplicableHeaderTradeDelivery?.ActualDeliverySupplyChainEvent?.OccurrenceDateTime);
@@ -150,7 +151,7 @@ export function readCii(xml: string): Invoice {
         if (txt(t.ExemptionReasonCode)) row.exemptionReasonCode = txt(t.ExemptionReasonCode);
         return row;
       });
-      if (rows.length) inv.totals.rows = rows;
+      inv.totals.rows = rows; // a file with no row at all is refused by check() (BR-CO-18)
       if (dueAmt !== undefined) inv.totals.due = dueAmt;
     }
   }
