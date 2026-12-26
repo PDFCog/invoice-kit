@@ -1,6 +1,11 @@
 import type { CiiProfile, Invoice, InvoiceLine, Party, VatCategory } from "./model.js";
 export interface Issue { rule: string; severity: "error" | "warning"; message: string; path?: string }
-const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** Round to the cent, half away from zero. The product is trimmed to 12 significant digits first, so a half cent that
+ *  floating point stores as 0.4999999999 (21.5 x 21% = 4.515) is rounded as the decimal it stands for. */
+const r2 = (n: number) => {
+  const cents = Math.round(Math.abs(Number((n * 100).toPrecision(12))));
+  return (n < 0 ? -cents : cents) / 100;
+};
 const lineNetOf = (l: InvoiceLine) => l.lineNet ?? r2(l.quantity * l.unitPrice);
 const blank = (s?: string) => !s || !s.trim();
 

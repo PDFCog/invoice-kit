@@ -154,3 +154,26 @@ describe("check: QA round 2 regressions", () => {
   });
   it("rejects negative unit price", () => expect(check(inv([e({ unitPrice: -5 })])).map(x => x.rule)).toContain("BR-27"));
 });
+
+describe("half cents (VAT that lands on 0.5 cent)", () => {
+  const mk = (net: number, rate: number, tax: number): Invoice => ({
+    number: "1", issueDate: "2026-01-01", currency: "EUR",
+    seller: { name: "S", vatId: "DE123456789", address: { country: "DE" } }, buyer: { name: "B", address: { country: "DE" } },
+    lines: [{ id: "1", name: "x", quantity: 1, unitPrice: net, vatCategory: "S", vatRate: rate }],
+    totals: { lineNet: net, taxBasis: net, taxTotal: tax, grandTotal: Math.round((net + tax) * 100) / 100 },
+  });
+  it("rounds half up: 21.50 at 21% is 4.52, 30.50 at 7% is 2.14", () => {
+    expect(check(mk(21.5, 21, 4.52)).filter((i) => i.severity === "error")).toEqual([]);
+    expect(check(mk(30.5, 7, 2.14)).filter((i) => i.severity === "error")).toEqual([]);
+    expect(check(mk(21.5, 21, 4.51)).some((i) => i.rule === "BR-CO-14")).toBe(true);
+  });
+  it("matches exact integer half-up rounding for every net amount up to 200.00 at common rates", () => {
+    for (let cents = 1; cents <= 20000; cents++) for (const rate of [5, 7, 19, 20, 21]) {
+      const exact = Math.floor((cents * rate * 100 + 5000) / 10000) / 100;
+      expect(computeTotals(mk(cents / 100, rate, 0)).taxTotal).toBe(exact);
+    }
+  });
+  it("rounds negative amounts half away from zero", () => {
+    expect(computeTotals(mk(-21.5, 21, 0)).taxTotal).toBe(-4.52);
+  });
+});
