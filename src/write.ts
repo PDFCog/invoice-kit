@@ -1,5 +1,5 @@
 import type { CiiProfile, Invoice, InvoiceLine, Party } from "./model.js";
-import { assertWritable, computeBreakdown, computeTotals, lineNetOf } from "./check.js";
+import { assertWritable, lineNetOf, writtenFigures } from "./check.js";
 import { cents, dec, fromCents, plain } from "./decimal.js";
 
 export type { CiiProfile } from "./model.js";
@@ -77,11 +77,11 @@ export function writeCii(inv: Invoice, profile: CiiProfile): string {
   if (profile === "xrechnung" && !inv.buyerReference?.trim()) {
     throw new Error("XRechnung requires buyerReference (BT-10)");
   }
-  // Written totals always come from the same computed breakdown as the VAT rows; only `due` may be supplied.
-  const totals = computeTotals(inv);
+  // The VAT rows and the header come from one set of figures: the computed ones, or the caller's own tax total and grand total when they are within
+  // the BR-CO-17 tolerance (see writtenFigures). `due` may be supplied.
+  const { rows: breakdown, totals } = writtenFigures(inv);
   const due = inv.totals?.due ?? totals.grandTotal;
   const cur = escapeXml(inv.currency);
-  const breakdown = computeBreakdown(inv);
   // BR-O-02: with category O the seller (and buyer) VAT id must not be present.
   const omitVat = inv.lines.some((l) => l.vatCategory === "O");
 
