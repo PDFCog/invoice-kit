@@ -70,7 +70,7 @@ const schema = {
     deliveryCountry: { type: "string", pattern: "^[A-Z]{2}$", description: "BT-80; required for category K" },
     deliveryCity: { type: "string", description: "BT-77; XRechnung requires it with deliveryCountry" },
     deliveryPostalCode: { type: "string", description: "BT-78; XRechnung requires it with deliveryCountry" },
-    typeCode: { enum: ["380", "381", "384", "389"] },
+    typeCode: { anyOf: [{ type: "string" }, { type: "number" }], description: "UNTDID 1001 document type code (380 invoice, 381 credit note, 384, 389, 326, 383 ... any code of the EN 16931 list); missing, null or empty is 380" },
     currency: { type: "string", pattern: "^[A-Z]{3}$", description: "ISO 4217" },
     buyerReference: { type: "string" },
     seller: party,

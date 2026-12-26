@@ -68,7 +68,7 @@ describe("money is exact decimal arithmetic", () => {
     const i = invoice([{ q: "3", p: "0.825", rate: "19" }], false);
     for (const [net, ok] of [[2.48, true], [2.47, true], [2.46, false], [2.49, false]] as const) {
       i.lines[0]!.lineNet = net;
-      expect(check(i).some((x) => x.rule === "BR-CO-10" && x.path === "lines[0].lineNet"), String(net)).toBe(!ok);
+      expect(check(i).some((x) => x.severity === "error" && x.rule === "BR-CO-10" && x.path === "lines[0].lineNet"), String(net)).toBe(!ok);
     }
   });
   it("accepts typeCode 326 and 383 (partial invoice, debit note) in XML that is read and checked", () => {

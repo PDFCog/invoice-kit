@@ -45,7 +45,14 @@ export function computeTotals(inv: Invoice) {
 const sellerIdentified = (p: Party) => !blank(p.vatId) || !blank(p.taxRegistration);
 
 const CATEGORIES: readonly string[] = ["S", "Z", "E", "AE", "K", "G", "O"];
-const TYPE_CODES: readonly string[] = ["380", "381", "384", "389", "326", "383"];
+/** The document type codes of the official EN 16931 schematron (UNTDID 1001 subset), read from the KoSIT validator configuration. */
+export const TYPE_CODES: readonly string[] = "71 80 81 82 83 84 102 130 202 203 204 211 218 219 261 262 295 296 308 325 326 331 380 381 382 383 384 385 386 387 388 389 390 393 394 395 396 420 456 457 458 471 472 473 500 501 502 503 527 532 553 575 623 633 751 780 817 870 875 876 877 935".split(" ");
+/** BR-DE-17: the codes XRechnung allows. */
+const XRECHNUNG_TYPE_CODES: readonly string[] = ["326", "380", "384", "389", "381", "875", "876", "877"];
+/** A missing, null or empty type code is a plain invoice (380). */
+const typeOf = (inv: Invoice): string => (inv.typeCode === undefined || inv.typeCode === null || String(inv.typeCode).trim() === "" ? "380" : String(inv.typeCode).trim());
+const MAX_DECIMALS = 10;
+const decimalsOf = (n: number): number => dec(n).s;
 const PROFILES: readonly string[] = ["factur-x-en16931", "zugferd-en16931", "xrechnung"];
 /** Amounts above this cannot be written to the cent as a JavaScript number. */
 const MAX_AMOUNT = 1e12;
@@ -76,7 +83,7 @@ function shape(inv: unknown): Issue[] {
     else if (Math.abs(v) > MAX_AMOUNT) e(`${p} is too large to be written to the cent`, p);
   };
   for (const k of ["number", "issueDate", "dueDate", "deliveryDate", "deliveryCountry", "deliveryCity", "deliveryPostalCode", "currency", "buyerReference"]) str(inv, k, k);
-  if (inv.typeCode !== undefined && !TYPE_CODES.includes(String(inv.typeCode))) e(`typeCode must be one of ${TYPE_CODES.join(", ")}`, "typeCode");
+  if (inv.typeCode !== undefined && inv.typeCode !== null && String(inv.typeCode).trim() !== "" && !TYPE_CODES.includes(String(inv.typeCode).trim())) e(`typeCode must be a document type code of EN 16931 (${TYPE_CODES.join(", ")})`, "typeCode");
   if (inv.dueDate !== undefined && inv.dueDate !== null && typeof inv.dueDate === "string" && !isDate(inv.dueDate)) e("dueDate must be a date written as YYYY-MM-DD", "dueDate");
   for (const role of ["seller", "buyer"]) {
     const p = inv[role];
@@ -102,6 +109,7 @@ function shape(inv: unknown): Issue[] {
       for (const k of ["id", "name", "unitCode", "exemptionReason", "exemptionReasonCode"]) str(l, k, `${p}.${k}`);
       num(l.quantity, `${p}.quantity`, true);
       num(l.unitPrice, `${p}.unitPrice`, true);
+      for (const k of ["quantity", "unitPrice"]) if (typeof l[k] === "number" && Number.isFinite(l[k]) && decimalsOf(l[k] as number) > MAX_DECIMALS) e(`${p}.${k} has more than ${MAX_DECIMALS} decimals`, `${p}.${k}`);
       num(l.vatRate, `${p}.vatRate`, true);
       num(l.lineNet, `${p}.lineNet`, false);
       if (!CATEGORIES.includes(l.vatCategory as string)) e(`${p}.vatCategory must be one of ${CATEGORIES.join(", ")}`, `${p}.vatCategory`);
@@ -159,12 +167,15 @@ export function check(inv: Invoice): Issue[] {
     cats.add(l.vatCategory);
     if (blank(l.id)) e("BR-21", "Line identifier (BT-126) is required", `${p}.id`);
     if (!l.name) e("BR-25", "Line item name is required", `${p}.name`);
-    if (!(l.quantity > 0) && String(inv.typeCode) !== "381") e("BR-22", "Line quantity must be > 0", `${p}.quantity`);
+    if (!(l.quantity > 0) && typeOf(inv) !== "381") e("BR-22", "Line quantity must be > 0", `${p}.quantity`);
     if (l.lineNet !== undefined) {
-      // Exact: the declared net may be the product rounded either way to the cent (software differs on a half cent), never further away.
+      // The EN 16931 schematron has no equality between the line net and quantity x price (software rounds a gross price, an allowance or a unit
+      // price to the cent), so a declared net within one cent of the exact product is accepted. It is a warning when it is not the product rounded
+      // to the cent. Further away is an error. The sums (BR-CO-10, -13, -15) stay exact on the declared nets.
       const x = mul(dec(l.quantity), dec(l.unitPrice)), d = dec(l.lineNet);
-      const scale = Math.max(x.s, d.s), diff = x.v * 10n ** BigInt(scale - x.s) - d.v * 10n ** BigInt(scale - d.s);
-      if ((diff < 0n ? -diff : diff) * 100n >= 10n ** BigInt(scale)) e("BR-CO-10", "Line net differs from quantity x unit price", `${p}.lineNet`);
+      const scale = Math.max(x.s, d.s), diff = x.v * 10n ** BigInt(scale - x.s) - d.v * 10n ** BigInt(scale - d.s), far = (diff < 0n ? -diff : diff) * 100n;
+      if (far > 10n ** BigInt(scale)) e("BR-CO-10", "Line net differs from quantity x unit price by more than one cent", `${p}.lineNet`);
+      else if (cents(d) !== centsOfProduct(l.quantity, l.unitPrice)) w("BR-CO-10", "Line net is one cent from quantity x unit price (a rounded unit price or a gross price): accepted", `${p}.lineNet`);
     }
     const c = l.vatCategory;
     if (c === "S" && !(l.vatRate > 0)) e("BR-S-05", "Standard rated line (S) must have a VAT rate > 0; use Z for zero-rated", `${p}.vatRate`);
@@ -229,14 +240,36 @@ export function check(inv: Invoice): Issue[] {
     // BR-Z-09, BR-E-09 and the like make the tax of every other row 0. The kit sees only the sum of the rows (BR-CO-14), so the sum may differ from
     // the computed one by one cent for every standard-rated row and by nothing for the rest. The sums are exact: BR-CO-15 grand = basis + tax.
     const band = BigInt(rows.filter((g) => g.category === "S" && g.rate !== 0).length);
-    const off = cents(dec(t.taxTotal)) - taxTotal;
-    // Within the tolerance a different tax is only a warning, and only together with a grand total that follows it (a lone tax figure is a mistake).
+    const declared = t.rows;
     const followed = sameCents(t.grandTotal, cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)));
-    if (off !== 0n) {
-      const within = (off < 0n ? -off : off) <= band && followed;
-      const message = `Tax total ${c.taxTotal} != ${t.taxTotal}`;
-      if (within) w("BR-CO-14", `${message} (within the BR-CO-17 tolerance: validators accept it, the kit computes half up)`, "totals.taxTotal");
-      else e("BR-CO-14", message, "totals.taxTotal");
+    if (declared && declared.length) {
+      // A file states each VAT row: every row is compared with its computed basis and tax (a standard-rated row may be one cent off in tax, any other row
+      // must be 0), and the header tax total must be exactly the sum of the rows as stated (BR-CO-14).
+      const key = (cat: string, rate: number, reason?: string, code?: string) => JSON.stringify([cat, cat === "O" ? 0 : rate, reason?.trim() ?? "", code?.trim() ?? ""]);
+      const want = new Map(rows.map((g) => [key(g.category, g.rate, g.exemptionReason, g.exemptionReasonCode), g]));
+      const seen = new Set<string>();
+      let sum = 0n;
+      declared.forEach((r, i) => {
+        const k = key(r.category, r.rate, r.exemptionReason, r.exemptionReasonCode), g = want.get(k), p = `totals.rows[${i}]`;
+        sum += cents(dec(r.tax));
+        if (!g || seen.has(k)) { e("BR-CO-17", `VAT breakdown row ${r.category} ${r.rate} % has no matching lines`, p); return; }
+        seen.add(k);
+        const id = `BR-${g.category === "K" ? "IC" : g.category}-08`;
+        if (!sameCents(r.basis, cents(dec(g.basis)))) e(id, `VAT row ${g.category} ${g.rate} %: taxable amount ${r.basis} != ${g.basis}`, `${p}.basis`);
+        const dtax = cents(dec(r.tax)) - cents(dec(g.tax)), lim = g.category === "S" && g.rate !== 0 ? 1n : 0n;
+        if ((dtax < 0n ? -dtax : dtax) > lim) e("BR-CO-17", `VAT row ${g.category} ${g.rate} %: tax ${r.tax} != ${g.tax}${lim ? " (one cent of rounding is allowed)" : " (tax of this category is 0)"}`, `${p}.tax`);
+        else if (dtax !== 0n) w("BR-CO-17", `VAT row ${g.category} ${g.rate} %: tax ${r.tax} is one cent from ${g.tax} (within the BR-CO-17 tolerance)`, `${p}.tax`);
+      });
+      for (const [k, g] of want) if (!seen.has(k)) e("BR-CO-17", `VAT breakdown row ${g.category} ${g.rate} % is missing`, "totals.rows");
+      if (cents(dec(t.taxTotal)) !== sum) e("BR-CO-14", `Tax total ${t.taxTotal} is not the sum of the VAT breakdown rows (${fromCents(sum)})`, "totals.taxTotal");
+    } else {
+      const off = cents(dec(t.taxTotal)) - taxTotal;
+      if (off !== 0n) {
+        const within = (off < 0n ? -off : off) <= band && followed;
+        const message = `Tax total ${c.taxTotal} != ${t.taxTotal}`;
+        if (within) w("BR-CO-14", `${message} (within the BR-CO-17 tolerance: validators accept it, the kit computes half up)`, "totals.taxTotal");
+        else e("BR-CO-14", message, "totals.taxTotal");
+      }
     }
     if (!sameCents(t.grandTotal, cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)))) e("BR-CO-15", `Grand total ${fromCents(cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)))} != ${t.grandTotal}`, "totals.grandTotal");
   }
@@ -251,6 +284,7 @@ export function checkProfile(inv: Invoice, profile: CiiProfile): Issue[] {
   if (profile !== "xrechnung" || out.some((i) => i.rule === "MODEL") || !inv.lines?.length) return out;
   const e = (rule: string, message: string, path?: string) => out.push({ rule, severity: "error", message, path });
   const s = inv.seller, b = inv.buyer;
+  if (!XRECHNUNG_TYPE_CODES.includes(typeOf(inv))) out.push({ rule: "BR-DE-17", severity: "warning", message: `XRechnung allows the document type codes ${XRECHNUNG_TYPE_CODES.join(", ")}`, path: "typeCode" });
   if (inv.lines.some((l) => l.vatCategory === "O")) e("BR-DE-14", "XRechnung requires a VAT rate (BT-119) in every breakdown, which category O cannot carry", "lines");
   if (blank(inv.buyerReference)) e("BR-DE-15", "Buyer reference (BT-10) is required", "buyerReference");
   if (!inv.paymentMeans || blank(inv.paymentMeans.code)) e("BR-DE-1", "Payment instructions (BG-16, paymentMeans) are required", "paymentMeans");

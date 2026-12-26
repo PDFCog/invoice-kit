@@ -49,3 +49,13 @@ export function vatCents(basis: bigint, rate: number): bigint {
 
 /** Compare a declared amount with a computed number of cents, to the cent. */
 export const sameCents = (declared: number, computed: bigint): boolean => cents(dec(declared)) === computed;
+
+/** The decimal text of a number as it was written, trimmed, never an exponent form (1e-7 is "0.0000001"). Null when it has more than maxDecimals decimals. */
+export function plain(n: number, maxDecimals = 10): string | null {
+  const d = dec(n);
+  if (d.s > maxDecimals) return null;
+  const neg = d.v < 0n;
+  const digits = (neg ? -d.v : d.v).toString().padStart(d.s + 1, "0");
+  const whole = digits.slice(0, digits.length - d.s), frac = d.s ? digits.slice(digits.length - d.s) : "";
+  return (neg ? "-" : "") + whole + (frac ? "." + frac : "");
+}

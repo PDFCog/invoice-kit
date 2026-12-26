@@ -45,12 +45,15 @@
       "description": "BT-78; XRechnung requires it with deliveryCountry"
     },
     "typeCode": {
-      "enum": [
-        "380",
-        "381",
-        "384",
-        "389"
-      ]
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "description": "UNTDID 1001 document type code (380 invoice, 381 credit note, 384, 389, 326, 383 ... any code of the EN 16931 list); missing, null or empty is 380"
     },
     "currency": {
       "type": "string",

@@ -14,7 +14,13 @@ All notable changes to this project are listed here. The format follows
   and by nothing for other rows, only when the grand total follows it, and then as a `BR-CO-14` warning; anything else is an error.
 - Computed totals and line nets above 1e12 are refused (`MODEL`, and `writeCii()` throws), and no amount is ever written in exponent form.
   `typeCode` given as a JSON number (380) is accepted and written as text.
-- Document type codes 326 (partial invoice) and 383 (debit note) are accepted.
+- Every document type code of the official EN 16931 list is read and checked (875, 876, 877, 386 ...); with the `xrechnung` profile a code outside
+  XRechnung's list is a `BR-DE-17` warning, as KoSIT has it. A `typeCode` that is missing, `null` or empty is 380.
+- A declared line net within one cent of quantity x unit price is accepted (a warning when it is not the rounded product); further away is an error.
+  The schematron has no such equality. The sums stay exact on the declared nets.
+- `readCii()` carries each VAT breakdown row in `totals.rows`; `check()` compares each row (one cent of tax for standard-rated rows, none for the others)
+  and requires the header tax total to be exactly the sum of the rows (BR-CO-14, BR-CO-17).
+- `writeCii()` writes quantity and unit price with all the decimals given (up to 10, never an exponent form); more is refused.
 
 ## 0.2.0
 
