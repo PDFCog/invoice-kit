@@ -1,5 +1,6 @@
 import type { CiiProfile, Invoice, InvoiceLine, Party } from "./model.js";
-import { assertWritable, computeBreakdown, computeTotals } from "./check.js";
+import { assertWritable, computeBreakdown, computeTotals, lineNetOf } from "./check.js";
+import { cents, dec, fromCents } from "./decimal.js";
 
 export type { CiiProfile } from "./model.js";
 
@@ -11,8 +12,7 @@ export const GUIDELINE_IDS: Record<CiiProfile, string> = {
   xrechnung: "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0",
 };
 
-const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-const amt = (n: number) => r2(n).toFixed(2);
+const amt = (n: number) => fromCents(cents(dec(n))).toFixed(2);
 const num = (n: number) => String(Number(n.toFixed(4))); // trims trailing zeros, max 4 decimals
 
 export function escapeXml(s: string): string {
@@ -22,7 +22,6 @@ export function escapeXml(s: string): string {
     .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 const date = (d: string) => `<udt:DateTimeString format="102">${escapeXml(d.replace(/-/g, ""))}</udt:DateTimeString>`;
-const lineNetOf = (l: InvoiceLine) => l.lineNet ?? r2(l.quantity * l.unitPrice);
 const noRate = (c: string) => c === "O";
 
 function party(tag: string, p: Party, seller: boolean, omitVat: boolean): string {

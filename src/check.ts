@@ -1,7 +1,9 @@
 import type { CiiProfile, Invoice, InvoiceLine, Party, VatCategory } from "./model.js";
 export interface Issue { rule: string; severity: "error" | "warning"; message: string; path?: string }
-const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-const lineNetOf = (l: InvoiceLine) => l.lineNet ?? r2(l.quantity * l.unitPrice);
+import { cents, centsOfProduct, dec, fromCents, mul, sameCents, vatCents } from "./decimal.js";
+/** The net of a line in cents: the declared lineNet, else quantity x unit price, exactly, rounded half up to the cent. */
+const lineCents = (l: InvoiceLine): bigint => (l.lineNet !== undefined ? cents(dec(l.lineNet)) : centsOfProduct(l.quantity, l.unitPrice));
+export const lineNetOf = (l: InvoiceLine): number => fromCents(lineCents(l));
 const blank = (s?: string) => !s || !s.trim();
 
 /** Categories whose rate and tax amount must be 0 (BR-Z/E/AE/IC/G-05, -09). */
@@ -21,34 +23,29 @@ export interface TaxBreakdownRow {
 /** VAT breakdown (BG-23): one row per category + rate + exemption reason (+ code), in first-seen order.
  *  Tax is basis x rate for S; always 0 for Z, E, AE, K, G, O. */
 export function computeBreakdown(inv: Invoice): TaxBreakdownRow[] {
-  const groups = new Map<string, TaxBreakdownRow>();
+  const groups = new Map<string, { row: TaxBreakdownRow; basis: bigint }>();
   for (const l of inv.lines) {
     const rate = NO_RATE(l.vatCategory) ? 0 : l.vatRate;
     const reason = l.exemptionReason?.trim() || undefined;
     const code = l.exemptionReasonCode?.trim() || undefined;
     const k = JSON.stringify([l.vatCategory, rate, reason ?? "", code ?? ""]);
-    const g = groups.get(k) ?? { category: l.vatCategory, rate, exemptionReason: reason, exemptionReasonCode: code, basis: 0, tax: 0 };
-    g.basis += lineNetOf(l);
+    const g = groups.get(k) ?? { row: { category: l.vatCategory, rate, exemptionReason: reason, exemptionReasonCode: code, basis: 0, tax: 0 }, basis: 0n };
+    g.basis += lineCents(l);
     groups.set(k, g);
   }
-  const rows = [...groups.values()];
-  for (const g of rows) {
-    g.basis = r2(g.basis);
-    g.tax = g.category === "S" ? r2(g.basis * g.rate / 100) : 0;
-  }
-  return rows;
+  return [...groups.values()].map(({ row, basis }) => ({ ...row, basis: fromCents(basis), tax: row.category === "S" ? fromCents(vatCents(basis, row.rate)) : 0 }));
 }
 export function computeTotals(inv: Invoice) {
   const rows = computeBreakdown(inv);
-  const lineNet = r2(inv.lines.reduce((s, l) => s + lineNetOf(l), 0));
-  const taxTotal = r2(rows.reduce((s, g) => s + g.tax, 0));
-  return { lineNet, taxBasis: lineNet, taxTotal, grandTotal: r2(lineNet + taxTotal) };
+  const lineNet = fromCents(inv.lines.reduce((sum, l) => sum + lineCents(l), 0n));
+  const taxTotal = fromCents(rows.reduce((sum, g) => sum + cents(dec(g.tax)), 0n));
+  return { lineNet, taxBasis: lineNet, taxTotal, grandTotal: fromCents(cents(dec(lineNet)) + cents(dec(taxTotal))) };
 }
 
 const sellerIdentified = (p: Party) => !blank(p.vatId) || !blank(p.taxRegistration);
 
 const CATEGORIES: readonly string[] = ["S", "Z", "E", "AE", "K", "G", "O"];
-const TYPE_CODES: readonly string[] = ["380", "381", "384", "389"];
+const TYPE_CODES: readonly string[] = ["380", "381", "384", "389", "326", "383"];
 const PROFILES: readonly string[] = ["factur-x-en16931", "zugferd-en16931", "xrechnung"];
 /** Amounts above this cannot be written to the cent as a JavaScript number. */
 const MAX_AMOUNT = 1e12;
@@ -155,8 +152,12 @@ export function check(inv: Invoice): Issue[] {
     if (blank(l.id)) e("BR-21", "Line identifier (BT-126) is required", `${p}.id`);
     if (!l.name) e("BR-25", "Line item name is required", `${p}.name`);
     if (!(l.quantity > 0) && inv.typeCode !== "381") e("BR-22", "Line quantity must be > 0", `${p}.quantity`);
-    if (l.lineNet !== undefined && Math.abs(l.lineNet - r2(l.quantity * l.unitPrice)) > 0.01)
-      e("BR-CO-10", "Line net differs from quantity x unit price", `${p}.lineNet`);
+    if (l.lineNet !== undefined) {
+      // Exact: the declared net may be the product rounded either way to the cent (software differs on a half cent), never further away.
+      const x = mul(dec(l.quantity), dec(l.unitPrice)), d = dec(l.lineNet);
+      const scale = Math.max(x.s, d.s), diff = x.v * 10n ** BigInt(scale - x.s) - d.v * 10n ** BigInt(scale - d.s);
+      if ((diff < 0n ? -diff : diff) * 100n >= 10n ** BigInt(scale)) e("BR-CO-10", "Line net differs from quantity x unit price", `${p}.lineNet`);
+    }
     const c = l.vatCategory;
     if (c === "S" && !(l.vatRate > 0)) e("BR-S-05", "Standard rated line (S) must have a VAT rate > 0; use Z for zero-rated", `${p}.vatRate`);
     if (ZERO_RATE_CATEGORIES.includes(c) && l.vatRate !== 0) {
@@ -207,13 +208,22 @@ export function check(inv: Invoice): Issue[] {
   if (inv.totals) {
     const c = computeTotals(inv);
     const t = inv.totals;
-    // EN 16931 BR-CO-10, -13, -14 and -15 are equalities of amounts with two decimals: compared in whole cents, no tolerance
-    // (KoSIT and Mustang refuse a one-cent difference; a float difference like 193.51 - 193.5 must not decide it).
-    const bad = (a: number, x: number) => !(Math.round(a * 100) === Math.round(x * 100));
-    if (bad(t.lineNet, c.lineNet)) e("BR-CO-10", `Sum of line nets ${c.lineNet} != ${t.lineNet}`, "totals.lineNet");
-    if (bad(t.taxBasis, c.taxBasis)) e("BR-CO-13", `Tax basis ${c.taxBasis} != ${t.taxBasis}`, "totals.taxBasis");
-    if (bad(t.taxTotal, c.taxTotal)) e("BR-CO-14", `Tax total ${c.taxTotal} != ${t.taxTotal}`, "totals.taxTotal");
-    if (bad(t.grandTotal, c.grandTotal)) e("BR-CO-15", `Grand total ${c.grandTotal} != ${t.grandTotal}`, "totals.grandTotal");
+    // EN 16931 BR-CO-10, -13 and -15 are equalities of declared amounts with two decimals: compared in whole cents, no tolerance, on exact
+    // decimals (KoSIT and Mustang refuse a one-cent difference; binary float noise must not decide it either way).
+    const rows = computeBreakdown(inv);
+    const lineNet = inv.lines.reduce((sum, l) => sum + lineCents(l), 0n);
+    const taxTotal = rows.reduce((sum, g) => sum + cents(dec(g.tax)), 0n);
+    if (!sameCents(t.lineNet, lineNet)) e("BR-CO-10", `Sum of line nets ${c.lineNet} != ${t.lineNet}`, "totals.lineNet");
+    if (!sameCents(t.taxBasis, lineNet)) e("BR-CO-13", `Tax basis ${c.taxBasis} != ${t.taxBasis}`, "totals.taxBasis");
+    // BR-CO-17 lets the tax of a breakdown row differ from basis x rate by up to one currency unit (the schematron compares with the computed tax
+    // +- 1); a row whose rate rounds to 0 must round to 0. The kit cannot see each row's declared tax, only their sum (BR-CO-14), so the sum may
+    // differ from the computed one by that tolerance for every row. The sums themselves are exact: BR-CO-15 grand = basis + tax, to the cent.
+    const band = rows.reduce((sum, g) => sum + (g.category === "S" && Math.round(g.rate) !== 0 ? 100n : 49n), 0n);
+    const off = cents(dec(t.taxTotal)) - taxTotal;
+    // Within the tolerance a different tax is accepted only as a whole: grand total = basis + the declared tax (a lone tax figure is a mistake).
+    const followed = sameCents(t.grandTotal, cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)));
+    if (off !== 0n && ((off < 0n ? -off : off) > band || !followed)) e("BR-CO-14", `Tax total ${c.taxTotal} != ${t.taxTotal}`, "totals.taxTotal");
+    if (!sameCents(t.grandTotal, cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)))) e("BR-CO-15", `Grand total ${fromCents(cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)))} != ${t.grandTotal}`, "totals.grandTotal");
   }
   return out;
 }
