@@ -10,10 +10,17 @@ const txt = (x: N): string | undefined => {
   const v = typeof x === "object" ? x["#text"] : x;
   return v === undefined ? undefined : String(v).trim();
 };
-const num = (x: N): number | undefined => {
-  const t = txt(x);
-  if (t === undefined || t === "") return undefined;
-  // An XML decimal (xs:decimal): digits with an optional sign and point. Not hex ("0x10"), an exponent ("1.6e1"), "Infinity" or a thousands separator.
+/** The text of an element as XML sees it: only the four XML whitespace characters are trimmed (a no-break space is not whitespace to xs:decimal). */
+const raw = (x: N): string | undefined => {
+  if (x === undefined || x === null) return undefined;
+  const v = typeof x === "object" ? x["#text"] ?? "" : x;
+  return String(v).replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
+};
+const num = (x: N, name = ""): number | undefined => {
+  const t = raw(x);
+  if (t === undefined) return undefined;
+  if (t === "") { if (name) throw new Error(`CII: ${name} is empty`); return undefined; }
+  // An XML decimal (xs:decimal): digits with an optional sign and point. Not hex ("0x10"), an exponent ("1.6e1"), "Infinity", a thousands separator or a no-break space.
   if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(t)) throw new Error(`CII: invalid number "${t}"`);
   const n = Number(t);
   if (!Number.isFinite(n)) throw new Error(`CII: invalid number "${t}"`);
@@ -72,6 +79,7 @@ export function readCii(xml: string): Invoice {
     removeNSPrefix: true,
     parseTagValue: false, // keep IDs like "001" as strings
     parseAttributeValue: false,
+    trimValues: false, // the reader decides what is whitespace: txt() trims text, num() only XML whitespace (a no-break space is not)
     processEntities: true,
   }).parse(xml);
   const root = doc?.CrossIndustryInvoice;
@@ -102,7 +110,7 @@ export function readCii(xml: string): Invoice {
     if (row && txt(row.ExemptionReasonCode)) line.exemptionReasonCode = txt(row.ExemptionReasonCode);
     const unit = typeof qty === "object" ? qty?.["@_unitCode"] : undefined;
     if (unit) line.unitCode = unit;
-    const ln = num(li.SpecifiedLineTradeSettlement?.SpecifiedTradeSettlementLineMonetarySummation?.LineTotalAmount);
+    const ln = num(li.SpecifiedLineTradeSettlement?.SpecifiedTradeSettlementLineMonetarySummation?.LineTotalAmount, "LineTotalAmount");
     if (ln !== undefined) line.lineNet = ln;
     return line;
   });
@@ -143,8 +151,8 @@ export function readCii(xml: string): Invoice {
 
   const s = set.SpecifiedTradeSettlementHeaderMonetarySummation;
   if (s) {
-    const lineNet = num(s.LineTotalAmount), taxBasis = num(s.TaxBasisTotalAmount),
-      taxTotal = num(s.TaxTotalAmount), grandTotal = num(s.GrandTotalAmount), dueAmt = num(s.DuePayableAmount);
+    const lineNet = num(s.LineTotalAmount, "LineTotalAmount"), taxBasis = num(s.TaxBasisTotalAmount, "TaxBasisTotalAmount"),
+      taxTotal = num(s.TaxTotalAmount, "TaxTotalAmount"), grandTotal = num(s.GrandTotalAmount, "GrandTotalAmount"), dueAmt = num(s.DuePayableAmount, "DuePayableAmount");
     if (lineNet !== undefined && taxBasis !== undefined && taxTotal !== undefined && grandTotal !== undefined) {
       inv.totals = { lineNet, taxBasis, taxTotal, grandTotal };
       const rows = headerTaxes.filter((t) => num(t.CalculatedAmount) !== undefined && num(t.BasisAmount) !== undefined).map((t) => {
