@@ -338,6 +338,48 @@
         },
         "due": {
           "type": "number"
+        },
+        "rows": {
+          "type": "array",
+          "description": "Optional. The VAT breakdown rows you computed: written as they are when each is the exact tax of its row rounded down or up to the cent and they add up to taxTotal.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "category",
+              "rate",
+              "basis",
+              "tax"
+            ],
+            "properties": {
+              "category": {
+                "enum": [
+                  "S",
+                  "Z",
+                  "E",
+                  "AE",
+                  "K",
+                  "G",
+                  "O"
+                ]
+              },
+              "rate": {
+                "type": "number"
+              },
+              "basis": {
+                "type": "number"
+              },
+              "tax": {
+                "type": "number"
+              },
+              "exemptionReason": {
+                "type": "string"
+              },
+              "exemptionReasonCode": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     }

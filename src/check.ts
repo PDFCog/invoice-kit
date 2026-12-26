@@ -365,7 +365,7 @@ export function check(inv: Invoice): Issue[] {
         const band = BigInt(rows.filter((g) => g.category === "S" && g.rate !== 0).length); // validate keeps the one-cent-per-row tolerance; only writing (writtenFigures) is strict
         const within = (off < 0n ? -off : off) <= band && followed;
         const message = `Tax total ${c.taxTotal} != ${t.taxTotal}`;
-        if (within) w("BR-CO-14", `${message} (within the BR-CO-17 tolerance: validators accept it, the kit computes half up)`, "totals.taxTotal");
+        if (within) w("BR-CO-14", `${message} (within the BR-CO-17 tolerance: validators accept it, the kit computes half up). Creating the file writes it only when every standard-rated row is the exact tax rounded down or up to the cent`, "totals.taxTotal");
         else e("BR-CO-14", message, "totals.taxTotal");
       }
     }

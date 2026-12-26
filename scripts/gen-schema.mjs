@@ -83,7 +83,17 @@ const schema = {
     totals: {
       type: "object", additionalProperties: false,
       required: ["lineNet", "taxBasis", "taxTotal", "grandTotal"],
-      properties: { lineNet: amount, taxBasis: amount, taxTotal: amount, grandTotal: amount, due: amount },
+      properties: {
+        lineNet: amount, taxBasis: amount, taxTotal: amount, grandTotal: amount, due: amount,
+        rows: {
+          type: "array",
+          description: "Optional. The VAT breakdown rows you computed: written as they are when each is the exact tax of its row rounded down or up to the cent and they add up to taxTotal.",
+          items: {
+            type: "object", additionalProperties: false, required: ["category", "rate", "basis", "tax"],
+            properties: { category: { enum: ["S", "Z", "E", "AE", "K", "G", "O"] }, rate: amount, basis: amount, tax: amount, exemptionReason: { type: "string" }, exemptionReasonCode: { type: "string" } },
+          },
+        },
+      },
     },
   },
 };
