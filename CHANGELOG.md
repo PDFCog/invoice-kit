@@ -10,6 +10,7 @@ All notable changes to this project are listed here. The format follows
   `write_invoice_xml`, `read_invoice` and `embed_invoice_pdf`.
 - New export `@pdfcog/invoice-kit/ai` with the tool definitions (`tools`, `anthropicTools()`, `openaiTools()`)
   and `runTool()` for model APIs. No new dependencies.
+- `check()` compares totals in whole cents (BR-CO-10, -13, -14, -15), so floating point rounding no longer raises false errors.
 
 ## 0.1.1
 
