@@ -4,7 +4,7 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
-## Unreleased
+## 0.2.0 - 2026-12-26
 
 - A declared tax total within the BR-CO-17 tolerance (one cent per standard-rated row, the grand total following) is now written as declared: the header tax, the grand total, the due amount and the VAT rows all state the caller's figures (the cent is placed on the standard-rated rows in order, so the rows still add up to the header). Outside the tolerance the file still states the computed figures and `check()` reports the error. `writtenFigures()` is exported.
 - The reader accepts only XML decimals in amounts and quantities: `0x10`, `1.6e1`, `Infinity` and `1,5` are refused (before, `Number()` read some of them). `+16` and `.5` are valid xs:decimal and still read.
