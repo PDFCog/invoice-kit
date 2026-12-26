@@ -4,6 +4,16 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
+## Unreleased
+
+- Money is exact decimal arithmetic (BigInt), not binary floats. Each amount, quantity, price and rate is read from the digits it was written
+  with, multiplied exactly and rounded half up (half away from zero for negatives) to the cent once: per line, per VAT category and for the totals.
+  VAT of 64.50 at 7 % is 4.52 (it was 4.51), 3 x 0.825 is 2.48 (it was 2.47). `writeCii()` writes those figures.
+- `check()`: the sums (BR-CO-10, -13, -15) are compared to the cent on exact values. A declared line net may be the product rounded either way
+  to the cent. The tax total may differ from the computed one within BR-CO-17's tolerance (one currency unit per row, as the schematron has it)
+  only when the grand total follows it; a lone tax figure that differs is still `BR-CO-14`.
+- Document type codes 326 (partial invoice) and 383 (debit note) are accepted.
+
 ## 0.2.0
 
 - AI agents: `invoice-kit mcp` runs an MCP server over stdin and stdout with the tools `check_invoice`,
