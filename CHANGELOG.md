@@ -4,6 +4,13 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
+## 0.2.0
+
+- AI agents: `invoice-kit mcp` runs an MCP server over stdin and stdout with the tools `check_invoice`,
+  `write_invoice_xml`, `read_invoice` and `embed_invoice_pdf`.
+- New export `@pdfcog/invoice-kit/ai` with the tool definitions (`tools`, `anthropicTools()`, `openaiTools()`)
+  and `runTool()` for model APIs. No new dependencies.
+
 ## 0.1.1
 
 - `check()` no longer throws on input that does not match the types (parsed JSON with a string where a
