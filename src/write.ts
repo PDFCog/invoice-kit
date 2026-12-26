@@ -12,7 +12,11 @@ export const GUIDELINE_IDS: Record<CiiProfile, string> = {
   xrechnung: "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0",
 };
 
-const amt = (n: number) => fromCents(cents(dec(n))).toFixed(2);
+const amt = (n: number) => {
+  const text = fromCents(cents(dec(n))).toFixed(2);
+  if (!/^-?\d+\.\d\d$/.test(text) || Math.abs(n) > 1e12) throw new Error(`Invalid invoice: ${n} cannot be written as an amount`); // never an exponent form
+  return text;
+};
 const num = (n: number) => String(Number(n.toFixed(4))); // trims trailing zeros, max 4 decimals
 
 export function escapeXml(s: string): string {

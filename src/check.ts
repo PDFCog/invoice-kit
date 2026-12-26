@@ -76,7 +76,7 @@ function shape(inv: unknown): Issue[] {
     else if (Math.abs(v) > MAX_AMOUNT) e(`${p} is too large to be written to the cent`, p);
   };
   for (const k of ["number", "issueDate", "dueDate", "deliveryDate", "deliveryCountry", "deliveryCity", "deliveryPostalCode", "currency", "buyerReference"]) str(inv, k, k);
-  if (inv.typeCode !== undefined && !TYPE_CODES.includes(inv.typeCode as string)) e(`typeCode must be one of ${TYPE_CODES.join(", ")}`, "typeCode");
+  if (inv.typeCode !== undefined && !TYPE_CODES.includes(String(inv.typeCode))) e(`typeCode must be one of ${TYPE_CODES.join(", ")}`, "typeCode");
   if (inv.dueDate !== undefined && inv.dueDate !== null && typeof inv.dueDate === "string" && !isDate(inv.dueDate)) e("dueDate must be a date written as YYYY-MM-DD", "dueDate");
   for (const role of ["seller", "buyer"]) {
     const p = inv[role];
@@ -120,11 +120,19 @@ function shape(inv: unknown): Issue[] {
   }
   return out;
 }
+/** The computed totals (and every line net) must fit what can be written to the cent; returns the reason, or "". */
+export function tooLarge(inv: Invoice): string {
+  for (const l of inv.lines) if (Math.abs(lineNetOf(l)) > MAX_AMOUNT) return `line ${l.id} net is too large to be written to the cent`;
+  const t = computeTotals(inv);
+  for (const k of ["lineNet", "taxTotal", "grandTotal"] as const) if (Math.abs(t[k]) > MAX_AMOUNT) return `totals.${k} (${t[k]}) is too large to be written to the cent`;
+  return "";
+}
 /** Throws when the invoice has a shape problem (see the "MODEL" issues of check()). Used by writeCii(). */
 export function assertWritable(inv: unknown): void {
   const bad = shape(inv);
   if (!bad.length && !(isObj(inv) && Array.isArray(inv.lines) && inv.lines.length && isObj(inv.seller) && isObj(inv.buyer)))
     bad.push({ rule: "MODEL", severity: "error", message: "seller, buyer and at least one line are required", path: "" });
+  if (!bad.length) { const big = tooLarge(inv as Invoice); if (big) bad.push({ rule: "MODEL", severity: "error", message: big, path: "totals" }); }
   if (bad.length) throw new Error(`Invalid invoice: ${bad[0]!.message}${bad.length > 1 ? ` (and ${bad.length - 1} more; run check() for the full list)` : ""}`);
 }
 
@@ -151,7 +159,7 @@ export function check(inv: Invoice): Issue[] {
     cats.add(l.vatCategory);
     if (blank(l.id)) e("BR-21", "Line identifier (BT-126) is required", `${p}.id`);
     if (!l.name) e("BR-25", "Line item name is required", `${p}.name`);
-    if (!(l.quantity > 0) && inv.typeCode !== "381") e("BR-22", "Line quantity must be > 0", `${p}.quantity`);
+    if (!(l.quantity > 0) && String(inv.typeCode) !== "381") e("BR-22", "Line quantity must be > 0", `${p}.quantity`);
     if (l.lineNet !== undefined) {
       // Exact: the declared net may be the product rounded either way to the cent (software differs on a half cent), never further away.
       const x = mul(dec(l.quantity), dec(l.unitPrice)), d = dec(l.lineNet);
@@ -205,6 +213,8 @@ export function check(inv: Invoice): Issue[] {
     if (!blank(b?.vatId)) w("BR-O-02", "Buyer VAT id is omitted from the output for category O", "buyer.vatId");
   }
 
+  const tooBig = tooLarge(inv);
+  if (tooBig) { e("MODEL", tooBig, "totals"); return out; }
   if (inv.totals) {
     const c = computeTotals(inv);
     const t = inv.totals;
@@ -215,10 +225,10 @@ export function check(inv: Invoice): Issue[] {
     const taxTotal = rows.reduce((sum, g) => sum + cents(dec(g.tax)), 0n);
     if (!sameCents(t.lineNet, lineNet)) e("BR-CO-10", `Sum of line nets ${c.lineNet} != ${t.lineNet}`, "totals.lineNet");
     if (!sameCents(t.taxBasis, lineNet)) e("BR-CO-13", `Tax basis ${c.taxBasis} != ${t.taxBasis}`, "totals.taxBasis");
-    // BR-CO-17 lets the tax of a breakdown row differ from basis x rate by up to one currency unit (the schematron compares with the computed tax
-    // +- 1); a row whose rate rounds to 0 must round to 0. The kit cannot see each row's declared tax, only their sum (BR-CO-14), so the sum may
-    // differ from the computed one by that tolerance for every row. The sums themselves are exact: BR-CO-15 grand = basis + tax, to the cent.
-    const band = rows.reduce((sum, g) => sum + (g.category === "S" && Math.round(g.rate) !== 0 ? 100n : 49n), 0n);
+    // BR-CO-17 lets the tax of a standard-rated row differ from basis x rate within rounding: at most one cent (a half cent rounded the other way).
+    // BR-Z-09, BR-E-09 and the like make the tax of every other row 0. The kit sees only the sum of the rows (BR-CO-14), so the sum may differ from
+    // the computed one by one cent for every standard-rated row and by nothing for the rest. The sums are exact: BR-CO-15 grand = basis + tax.
+    const band = BigInt(rows.filter((g) => g.category === "S" && g.rate !== 0).length);
     const off = cents(dec(t.taxTotal)) - taxTotal;
     // Within the tolerance a different tax is only a warning, and only together with a grand total that follows it (a lone tax figure is a mistake).
     const followed = sameCents(t.grandTotal, cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)));

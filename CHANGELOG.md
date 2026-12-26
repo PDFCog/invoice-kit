@@ -10,8 +10,10 @@ All notable changes to this project are listed here. The format follows
   with, multiplied exactly and rounded half up (half away from zero for negatives) to the cent once: per line, per VAT category and for the totals.
   VAT of 64.50 at 7 % is 4.52 (it was 4.51), 3 x 0.825 is 2.48 (it was 2.47). `writeCii()` writes those figures.
 - `check()`: the sums (BR-CO-10, -13, -15) are compared to the cent on exact values. A declared line net may be the product rounded either way
-  to the cent. The tax total may differ from the computed one within BR-CO-17's tolerance (one currency unit per row, as the schematron has it)
-  only when the grand total follows it; a lone tax figure that differs is still `BR-CO-14`.
+  to the cent. The tax total may differ from the computed one by one cent for every standard-rated VAT row (a half cent rounded the other way),
+  and by nothing for other rows, only when the grand total follows it, and then as a `BR-CO-14` warning; anything else is an error.
+- Computed totals and line nets above 1e12 are refused (`MODEL`, and `writeCii()` throws), and no amount is ever written in exponent form.
+  `typeCode` given as a JSON number (380) is accepted and written as text.
 - Document type codes 326 (partial invoice) and 383 (debit note) are accepted.
 
 ## 0.2.0

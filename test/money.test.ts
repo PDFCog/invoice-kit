@@ -129,4 +129,69 @@ describe("money is exact decimal arithmetic", () => {
     i.totals = { ...t, taxTotal: 4.51 };
     expect(errors(i).some((x) => x.startsWith("BR-CO-14"))).toBe(true);
   });
+  it("the tax tolerance is one cent per standard-rated row and nothing for other rows", () => {
+    const one = invoice([{ q: "1", p: "64.50", rate: "7" }], false);
+    const t = computeTotals(one);
+    const withTax = (tax: number, grand = Math.round((64.5 + tax) * 100) / 100) => { one.totals = { ...t, taxTotal: tax, grandTotal: grand }; return errors(one); };
+    expect(withTax(4.51)).toEqual([]);          // the half cent rounded the other way
+    expect(withTax(4.53)).toEqual([]);          // one cent the other way: still within one cent of 4.52
+    expect(withTax(5.52).length, "1.00 off").toBeGreaterThan(0);
+    expect(withTax(5.53).length).toBeGreaterThan(0);
+    expect(withTax(4.50).length, "two cents off with the grand total following").toBeGreaterThan(0);
+    expect(withTax(4.54).length, "two cents off the other way").toBeGreaterThan(0);
+    const two = invoice([{ q: "1", p: "64.50", rate: "7" }, { q: "1", p: "42.50", rate: "19" }], false);
+    const t2 = computeTotals(two);
+    const off = (d: number) => { two.totals = { ...t2, taxTotal: Math.round((t2.taxTotal + d) * 100) / 100, grandTotal: Math.round((t2.grandTotal + d) * 100) / 100 }; return errors(two); };
+    expect(off(0.02)).toEqual([]);              // two rows: one cent each
+    expect(off(0.03).length).toBeGreaterThan(0);
+    expect(off(1.5).length, "1.50 off").toBeGreaterThan(0);
+    const zero = invoice([{ q: "1", p: "100.00", rate: "0" }], false);
+    zero.lines[0]!.vatCategory = "Z";
+    const tz = computeTotals(zero);
+    for (const tax of [0.49, 0.01, -0.01]) {
+      zero.totals = { ...tz, taxTotal: tax, grandTotal: Math.round((100 + tax) * 100) / 100 };
+      expect(errors(zero).length, `Z row with tax ${tax}`).toBeGreaterThan(0);
+    }
+  });
+  it("totals too large to write are refused, and no amount is written in exponent form", () => {
+    const big = invoice([{ q: "1", p: "1000000000000", rate: "19" }], false);
+    expect(errors(big).some((x) => x.startsWith("MODEL") && /too large/.test(x))).toBe(true);
+    expect(() => writeCii(big, "factur-x-en16931")).toThrow(/too large/);
+    const huge = invoice([{ q: "1000000000000", p: "1000000000000", rate: "19" }], false);
+    expect(() => writeCii(huge, "factur-x-en16931")).toThrow(/Invalid invoice/);
+    expect(errors(huge).length).toBeGreaterThan(0);
+    const ok = invoice([{ q: "1", p: "999999999999", rate: "0" }], false);
+    ok.lines[0]!.vatCategory = "Z";
+    expect(() => writeCii(ok, "factur-x-en16931")).not.toThrow();
+  });
+  it("typeCode given as a JSON number is accepted and written as text", () => {
+    const i = invoice([{ q: "2", p: "10.00", rate: "19" }], false);
+    (i as any).typeCode = 380;
+    i.totals = computeTotals(i);
+    expect(errors(i)).toEqual([]);
+    expect(writeCii(i, "factur-x-en16931")).toContain("<ram:TypeCode>380</ram:TypeCode>");
+    (i as any).typeCode = 381; i.lines[0]!.quantity = -2; i.totals = computeTotals(i);
+    expect(errors(i)).toEqual([]);
+    (i as any).typeCode = 999;
+    expect(errors(i).some((x) => x.startsWith("MODEL"))).toBe(true);
+  });
+  it("every perturbation of 1 and 2 cents of a total is refused (a tax total that the grand total follows by one cent excepted: a warning)", () => {
+    let seed = 7;
+    const rnd = (n: number) => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed % n; };
+    for (let n = 0; n < 500; n++) {
+      const lines: L[] = [{ q: (1 + rnd(5000) / 1000).toFixed(3), p: (1 + rnd(100000) / 100).toFixed(2), rate: ["19", "7", "21", "5.5"][rnd(4)]! }];
+      const i = invoice(lines, n % 2 === 0);
+      const t = expected(lines);
+      for (const d of [0.01, 0.02, -0.01, -0.02]) {
+        for (const key of ["lineNet", "taxBasis", "grandTotal"] as const) {
+          i.totals = { ...t, [key]: Math.round((t[key] + d) * 100) / 100 };
+          expect(errors(i).length, `${key} ${d}`).toBeGreaterThan(0);
+        }
+        i.totals = { ...t, taxTotal: Math.round((t.taxTotal + d) * 100) / 100 };
+        expect(errors(i).length, `taxTotal alone ${d}`).toBeGreaterThan(0);
+        i.totals = { ...t, taxTotal: Math.round((t.taxTotal + d) * 100) / 100, grandTotal: Math.round((t.grandTotal + d) * 100) / 100 };
+        expect(errors(i).length > 0, `tax and grand together ${d}`).toBe(Math.abs(d) > 0.015);
+      }
+    }
+  });
 });

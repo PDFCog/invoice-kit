@@ -49,7 +49,7 @@ export interface Invoice {
   /** Deliver-to city (BT-77) and post code (BT-78); XRechnung requires both whenever deliveryCountry is given (BR-DE-10/11). */
   deliveryCity?: string;
   deliveryPostalCode?: string;
-  typeCode?: "380" | "381" | "384" | "389" | "326" | "383";
+  typeCode?: "380" | "381" | "384" | "389" | "326" | "383" | (380 | 381 | 384 | 389 | 326 | 383); // a JSON number is accepted and written as text
   currency: CurrencyCode;
   buyerReference?: string; // required by XRechnung
   seller: Party;
