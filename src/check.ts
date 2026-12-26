@@ -67,8 +67,9 @@ const rowKey = (g: { category: string; rate: number; exemptionReason?: string; e
  * unrounded) rounded down or up to the cent, never anything else, the rows add up to the header (BR-CO-14) and the grand total is basis + tax.
  *  1. Rows the caller declared (totals.rows) are written exactly, when each is such a rounding and they add up to the declared tax total.
  *  2. Else rows rounded the way a JavaScript client does, Math.round(basis * rate / 100 * 100) / 100, when they add up to the declared tax total.
- *  3. Else each cent of the difference goes on a row where it is a rounding: for a lower total a row whose exact tax is at or above a half cent (the
- *     computed row went up), for a higher one a row below a half cent; the rows nearest to the half cent first. A whole-cent row is never moved.
+ *  3. Else a small exact search: every standard-rated row is its floor or its ceil (a whole-cent row only its value, for any sign); the rows that go up are
+ *     chosen so the rows add up to the declared total, starting from the rows as the kit computes them (half away from zero): the fewest rows move,
+ *     those nearest the half cent first, ties by line order. A whole-cent row is never moved.
  * Otherwise `problem` says why, and the computed figures are returned.
  */
 export function writtenFigures(inv: Invoice): WrittenFigures {
@@ -110,18 +111,24 @@ export function writtenFigures(inv: Invoice): WrittenFigures {
   // 2. the way a JavaScript client rounds
   const js = rows.map((g) => (standardRated(g) ? BigInt(Math.round(Math.round(g.basis * g.rate / 100 * 100) / 100 * 100)) : 0n));
   if (rows.every((g, i) => legit(g, js[i]!)) && sum(js) === declaredTax) return done(rows.map((g, i) => ({ ...g, tax: fromCents(js[i]!) })), "emulated");
-  // 3. place the cents of the difference
-  const k = off < 0n ? -off : off, step = off < 0n ? -1n : 1n;
-  const cand = rows.map((g, i) => {
+  // 3. each standard-rated row is its floor or its ceil (floor + 1 when the exact tax has a fraction of a cent): choose which rows go up so that the rows add up to
+  //    the declared total. The rows start as the kit computes them (half away from zero); the fewest rows move, the ones nearest the half cent first, ties by line order.
+  const opts = rows.map((g) => {
     if (!standardRated(g)) return null;
-    const e = exactTax(g.basis, g.rate), up = 2n * e.rem >= e.den; // the computed row went up
-    if (e.rem === 0n || (step < 0n ? !up : up)) return null;
-    const d = 2n * e.rem - e.den;
-    return { i, dist: d < 0n ? -d : d };
-  }).filter((c): c is { i: number; dist: bigint } => c !== null).sort((a, b) => (a.dist < b.dist ? -1 : a.dist > b.dist ? 1 : a.i - b.i));
-  if (BigInt(cand.length) < k) return { ...computed, problem: `the tax total ${t.taxTotal} is not the computed ${totals.taxTotal} with the rows rounded down or up to the cent` };
-  const pick = new Set(cand.slice(0, Number(k)).map((c) => c.i));
-  return done(rows.map((g, i) => (pick.has(i) ? { ...g, tax: fromCents(cents(dec(g.tax)) + step) } : g)), "placed");
+    const e = exactTax(g.basis, g.rate), d = 2n * e.rem - e.den;
+    return { floor: e.floor, frac: e.rem !== 0n, dist: d < 0n ? -d : d, up: cents(dec(g.tax)) === e.floor + 1n && e.rem !== 0n };
+  });
+  const fracRows = opts.map((o, i) => ({ o, i })).filter((x): x is { o: NonNullable<typeof x.o>; i: number } => !!x.o?.frac);
+  const base = opts.reduce((a, o) => a + (o ? o.floor : 0n), 0n);
+  const ups = declaredTax - base; // how many fractional rows must go up
+  if (ups < 0n || ups > BigInt(fracRows.length)) return { ...computed, problem: `the tax total ${t.taxTotal} cannot be written: the VAT rows rounded down or up to the cent add up to between ${fromCents(base)} and ${fromCents(base + BigInt(fracRows.length))}` };
+  const nearest = (a: { o: { dist: bigint }; i: number }, b: { o: { dist: bigint }; i: number }) => (a.o.dist < b.o.dist ? -1 : a.o.dist > b.o.dist ? 1 : a.i - b.i);
+  const upNow = fracRows.filter((x) => x.o.up).sort(nearest), downNow = fracRows.filter((x) => !x.o.up).sort(nearest);
+  const final = new Set(upNow.map((x) => x.i));
+  let diff = Number(ups) - upNow.length;
+  for (const x of downNow) { if (diff <= 0) break; final.add(x.i); diff--; }
+  for (const x of upNow) { if (diff >= 0) break; final.delete(x.i); diff++; }
+  return done(rows.map((g, i) => (opts[i] ? { ...g, tax: fromCents(opts[i]!.floor + (final.has(i) ? 1n : 0n)) } : g)), "placed");
 }
 
 const sellerIdentified = (p: Party) => !blank(p.vatId) || !blank(p.taxRegistration);
@@ -355,13 +362,14 @@ export function check(inv: Invoice): Issue[] {
     } else {
       const off = cents(dec(t.taxTotal)) - taxTotal;
       if (off !== 0n) {
-        const within = followed && writtenFigures(inv).problem === undefined; // a rounding the file can state (writtenFigures)
+        const band = BigInt(rows.filter((g) => g.category === "S" && g.rate !== 0).length); // validate keeps the one-cent-per-row tolerance; only writing (writtenFigures) is strict
+        const within = (off < 0n ? -off : off) <= band && followed;
         const message = `Tax total ${c.taxTotal} != ${t.taxTotal}`;
         if (within) w("BR-CO-14", `${message} (within the BR-CO-17 tolerance: validators accept it, the kit computes half up)`, "totals.taxTotal");
         else e("BR-CO-14", message, "totals.taxTotal");
       }
     }
-    if (t.due !== undefined && !sameCents(t.due, cents(dec(t.grandTotal)))) w("BR-CO-16", `Amount due ${t.due} is not the grand total ${t.grandTotal}: the model has no prepaid amount, so they must be equal`, "totals.due");
+    if (t.due !== undefined && t.due !== null && !sameCents(t.due, cents(dec(t.grandTotal)))) w("BR-CO-16", `Amount due ${t.due} is not the grand total ${t.grandTotal}: the model has no prepaid amount, so they must be equal`, "totals.due");
     if (!sameCents(t.grandTotal, cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)))) e("BR-CO-15", `Grand total ${fromCents(cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)))} != ${t.grandTotal}`, "totals.grandTotal");
   }
   return out;
