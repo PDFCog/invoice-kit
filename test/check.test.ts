@@ -13,6 +13,18 @@ describe("check", () => {
     const i = base(); i.totals = { lineNet: 30, taxBasis: 30, taxTotal: 5.7, grandTotal: 36 };
     expect(check(i).map(x => x.rule)).toContain("BR-CO-15");
   });
+  it("refuses stated totals one cent off, for every VAT category, as KoSIT and Mustang do", () => {
+    for (const [cat, rate] of [["S", 19], ["S", 7], ["Z", 0], ["E", 0], ["AE", 0]] as const) {
+      const i = base(); i.buyer.vatId = "FR12345678901"; i.lines = [{ id: "1", name: "Item", quantity: 3, unitPrice: 10.01, vatCategory: cat, vatRate: rate, ...(cat === "S" || cat === "Z" ? {} : { exemptionReason: "Reason" }) }];
+      const t = computeTotals(i);
+      for (const delta of [0.01, -0.01]) {
+        i.totals = { ...t, taxTotal: Math.round((t.taxTotal + delta) * 100) / 100 };
+        expect(check(i).map((x) => x.rule), `${cat} ${rate} ${delta}`).toContain("BR-CO-14");
+      }
+      i.totals = { ...t };
+      expect(check(i).filter((x) => x.severity === "error"), `${cat} ${rate} exact`).toEqual([]);
+    }
+  });
   it("flags missing lines and bad date", () => {
     const i = base(); i.lines = []; i.issueDate = "15/01/2026";
     expect(check(i).map(x => x.rule)).toEqual(expect.arrayContaining(["BR-3", "BR-16"]));
