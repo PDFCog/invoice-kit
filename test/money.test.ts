@@ -120,11 +120,12 @@ describe("money is exact decimal arithmetic", () => {
       }
     }
   });
-  it("a tax total that differs within BR-CO-17's tolerance is accepted only together with a grand total that follows it", () => {
+  it("a tax total that differs within BR-CO-17's tolerance is a warning, and only together with a grand total that follows it; a lone tax figure is an error", () => {
     const i = invoice([{ q: "1", p: "64.50", rate: "7" }], false);
     const t = computeTotals(i);
     i.totals = { ...t, taxTotal: 4.51, grandTotal: 69.01 };
     expect(errors(i)).toEqual([]);
+    expect(check(i).filter((x) => x.severity === "warning").map((x) => x.rule)).toEqual(["BR-CO-14"]);
     i.totals = { ...t, taxTotal: 4.51 };
     expect(errors(i).some((x) => x.startsWith("BR-CO-14"))).toBe(true);
   });

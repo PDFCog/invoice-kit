@@ -21,6 +21,7 @@ All notable changes to this project are listed here. The format follows
 - New export `@pdfcog/invoice-kit/ai` with the tool definitions (`tools`, `anthropicTools()`, `openaiTools()`)
   and `runTool()` for model APIs. No new dependencies.
 - `check()` compares totals in whole cents (BR-CO-10, -13, -14, -15), so floating point rounding no longer raises false errors.
+- Rounding to the cent is half away from zero on the decimal value, so VAT that lands on a half cent (21.50 at 21% is 4.52) is no longer rounded down by floating point error.
 
 ## 0.1.1
 

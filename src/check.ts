@@ -220,9 +220,14 @@ export function check(inv: Invoice): Issue[] {
     // differ from the computed one by that tolerance for every row. The sums themselves are exact: BR-CO-15 grand = basis + tax, to the cent.
     const band = rows.reduce((sum, g) => sum + (g.category === "S" && Math.round(g.rate) !== 0 ? 100n : 49n), 0n);
     const off = cents(dec(t.taxTotal)) - taxTotal;
-    // Within the tolerance a different tax is accepted only as a whole: grand total = basis + the declared tax (a lone tax figure is a mistake).
+    // Within the tolerance a different tax is only a warning, and only together with a grand total that follows it (a lone tax figure is a mistake).
     const followed = sameCents(t.grandTotal, cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)));
-    if (off !== 0n && ((off < 0n ? -off : off) > band || !followed)) e("BR-CO-14", `Tax total ${c.taxTotal} != ${t.taxTotal}`, "totals.taxTotal");
+    if (off !== 0n) {
+      const within = (off < 0n ? -off : off) <= band && followed;
+      const message = `Tax total ${c.taxTotal} != ${t.taxTotal}`;
+      if (within) w("BR-CO-14", `${message} (within the BR-CO-17 tolerance: validators accept it, the kit computes half up)`, "totals.taxTotal");
+      else e("BR-CO-14", message, "totals.taxTotal");
+    }
     if (!sameCents(t.grandTotal, cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)))) e("BR-CO-15", `Grand total ${fromCents(cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)))} != ${t.grandTotal}`, "totals.grandTotal");
   }
   return out;
