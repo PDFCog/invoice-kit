@@ -51,8 +51,6 @@ export const TYPE_CODES: readonly string[] = "71 80 81 82 83 84 102 130 202 203 
 const XRECHNUNG_TYPE_CODES: readonly string[] = ["326", "380", "384", "389", "381", "875", "876", "877"];
 /** A missing, null or empty type code is a plain invoice (380). */
 const typeOf = (inv: Invoice): string => (inv.typeCode === undefined || inv.typeCode === null || String(inv.typeCode).trim() === "" ? "380" : String(inv.typeCode).trim());
-const MAX_DECIMALS = 10;
-const decimalsOf = (n: number): number => dec(n).s;
 const PROFILES: readonly string[] = ["factur-x-en16931", "zugferd-en16931", "xrechnung"];
 /** Amounts above this cannot be written to the cent as a JavaScript number. */
 const MAX_AMOUNT = 1e12;
@@ -83,7 +81,8 @@ function shape(inv: unknown): Issue[] {
     else if (Math.abs(v) > MAX_AMOUNT) e(`${p} is too large to be written to the cent`, p);
   };
   for (const k of ["number", "issueDate", "dueDate", "deliveryDate", "deliveryCountry", "deliveryCity", "deliveryPostalCode", "currency", "buyerReference"]) str(inv, k, k);
-  if (inv.typeCode !== undefined && inv.typeCode !== null && String(inv.typeCode).trim() !== "" && !TYPE_CODES.includes(String(inv.typeCode).trim())) e(`typeCode must be a document type code of EN 16931 (${TYPE_CODES.join(", ")})`, "typeCode");
+  if (inv.typeCode !== undefined && inv.typeCode !== null && typeof inv.typeCode !== "string" && typeof inv.typeCode !== "number") e("typeCode must be text (the document type code)", "typeCode");
+  else if (inv.typeCode !== undefined && inv.typeCode !== null && String(inv.typeCode).trim() !== "" && !TYPE_CODES.includes(String(inv.typeCode).trim())) e(`typeCode must be a document type code of EN 16931 (${TYPE_CODES.join(", ")})`, "typeCode");
   if (inv.dueDate !== undefined && inv.dueDate !== null && typeof inv.dueDate === "string" && !isDate(inv.dueDate)) e("dueDate must be a date written as YYYY-MM-DD", "dueDate");
   for (const role of ["seller", "buyer"]) {
     const p = inv[role];
@@ -109,7 +108,6 @@ function shape(inv: unknown): Issue[] {
       for (const k of ["id", "name", "unitCode", "exemptionReason", "exemptionReasonCode"]) str(l, k, `${p}.${k}`);
       num(l.quantity, `${p}.quantity`, true);
       num(l.unitPrice, `${p}.unitPrice`, true);
-      for (const k of ["quantity", "unitPrice"]) if (typeof l[k] === "number" && Number.isFinite(l[k]) && decimalsOf(l[k] as number) > MAX_DECIMALS) e(`${p}.${k} has more than ${MAX_DECIMALS} decimals`, `${p}.${k}`);
       num(l.vatRate, `${p}.vatRate`, true);
       num(l.lineNet, `${p}.lineNet`, false);
       if (!CATEGORIES.includes(l.vatCategory as string)) e(`${p}.vatCategory must be one of ${CATEGORIES.join(", ")}`, `${p}.vatCategory`);
@@ -124,6 +122,15 @@ function shape(inv: unknown): Issue[] {
     else {
       for (const k of ["lineNet", "taxBasis", "taxTotal", "grandTotal"]) num(inv.totals[k], `totals.${k}`, true);
       num(inv.totals.due, "totals.due", false);
+      if (inv.totals.rows !== undefined && inv.totals.rows !== null) {
+        if (!Array.isArray(inv.totals.rows)) e("totals.rows must be an array of VAT breakdown rows", "totals.rows");
+        else inv.totals.rows.forEach((r: unknown, i: number) => {
+          const p = `totals.rows[${i}]`;
+          if (!isObj(r)) { e(`${p} must be an object with category, rate, basis and tax`, p); return; }
+          if (!CATEGORIES.includes(r.category as string)) e(`${p}.category must be one of ${CATEGORIES.join(", ")}`, `${p}.category`);
+          for (const k of ["rate", "basis", "tax"]) num(r[k], `${p}.${k}`, true);
+        });
+      }
     }
   }
   return out;
@@ -150,6 +157,7 @@ export function check(inv: Invoice): Issue[] {
   const w = (rule: string, message: string, path?: string) => out.push({ rule, severity: "warning", message, path });
   const wrong = shape(inv);
   if (wrong.length) return wrong;
+  if ((inv as { typeCodeMissing?: boolean }).typeCodeMissing) e("BR-02", "Document type code (BT-3) is required in the file", "typeCode");
   if (!inv.number) e("BR-2", "Invoice number is required", "number");
   if (!isDate(inv.issueDate)) e("BR-3", "Issue date must be a date written as YYYY-MM-DD", "issueDate");
   if (!/^[A-Z]{3}$/.test(inv.currency ?? "")) e("BR-5", "Currency must be ISO 4217", "currency");
@@ -242,6 +250,7 @@ export function check(inv: Invoice): Issue[] {
     const band = BigInt(rows.filter((g) => g.category === "S" && g.rate !== 0).length);
     const declared = t.rows;
     const followed = sameCents(t.grandTotal, cents(dec(t.taxBasis)) + cents(dec(t.taxTotal)));
+    if (declared && declared.length === 0) e("BR-CO-18", "An invoice needs at least one VAT breakdown row (BG-23)", "totals.rows");
     if (declared && declared.length) {
       // A file states each VAT row: every row is compared with its computed basis and tax (a standard-rated row may be one cent off in tax, any other row
       // must be 0), and the header tax total must be exactly the sum of the rows as stated (BR-CO-14).

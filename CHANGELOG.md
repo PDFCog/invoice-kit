@@ -20,7 +20,10 @@ All notable changes to this project are listed here. The format follows
   The schematron has no such equality. The sums stay exact on the declared nets.
 - `readCii()` carries each VAT breakdown row in `totals.rows`; `check()` compares each row (one cent of tax for standard-rated rows, none for the others)
   and requires the header tax total to be exactly the sum of the rows (BR-CO-14, BR-CO-17).
-- `writeCii()` writes quantity and unit price with all the decimals given (up to 10, never an exponent form); more is refused.
+- `writeCii()` writes quantity, unit price and VAT rate with every digit of the number (never an exponent form). A finite number is never
+  refused for its decimals (0.1 + 0.2, 9.99 / 1.19); only non-finite numbers and magnitudes over the limit are.
+- A file with no VAT breakdown row is refused (BR-CO-18); a file without a TypeCode (or an empty one) is refused (BR-02); a `typeCode` that is not text
+  is refused; `totals.rows` entries are checked for their fields with a readable message.
 
 ## 0.2.0
 

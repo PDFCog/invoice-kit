@@ -51,7 +51,7 @@ export function vatCents(basis: bigint, rate: number): bigint {
 export const sameCents = (declared: number, computed: bigint): boolean => cents(dec(declared)) === computed;
 
 /** The decimal text of a number as it was written, trimmed, never an exponent form (1e-7 is "0.0000001"). Null when it has more than maxDecimals decimals. */
-export function plain(n: number, maxDecimals = 10): string | null {
+export function plain(n: number, maxDecimals = Infinity): string | null {
   const d = dec(n);
   if (d.s > maxDecimals) return null;
   const neg = d.v < 0n;

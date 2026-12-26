@@ -1,0 +1,59 @@
+{
+  "number": "HALFCENT-VAT-64-50-AT-7",
+  "issueDate": "2026-02-01",
+  "dueDate": "2026-03-03",
+  "typeCode": "380",
+  "currency": "EUR",
+  "buyerReference": "04011000-12345-34",
+  "seller": {
+    "name": "Acme GmbH",
+    "vatId": "DE123456789",
+    "address": {
+      "street": "Hauptstr. 1",
+      "city": "Berlin",
+      "postalCode": "10115",
+      "country": "DE"
+    },
+    "taxRegistration": "12/345/67890",
+    "legalId": "HRB 1234",
+    "contact": {
+      "name": "Erika Mustermann",
+      "phone": "+49 30 1234567",
+      "email": "billing@acme.example"
+    },
+    "electronicAddress": {
+      "id": "billing@acme.example",
+      "scheme": "EM"
+    }
+  },
+  "buyer": {
+    "name": "Beispiel AG",
+    "vatId": "DE987654321",
+    "address": {
+      "street": "Nebenweg 2",
+      "city": "Hamburg",
+      "postalCode": "20095",
+      "country": "DE"
+    },
+    "electronicAddress": {
+      "id": "einkauf@beispiel.example",
+      "scheme": "EM"
+    }
+  },
+  "lines": [
+    {
+      "id": "1",
+      "name": "Half cent VAT",
+      "quantity": 1,
+      "unitPrice": 8.394957983193278,
+      "vatCategory": "S",
+      "vatRate": 19
+    }
+  ],
+  "paymentMeans": {
+    "code": "58",
+    "iban": "DE89370400440532013000",
+    "bic": "COBADEFFXXX"
+  },
+  "deliveryDate": "2026-01-31"
+}

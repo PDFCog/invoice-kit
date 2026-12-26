@@ -45,7 +45,7 @@ describe("readCii", () => {
     expect(inv.buyer).toEqual({ name: "Buyer SAS", address: { country: "FR" } });
     expect(inv.lines).toEqual([{ id: "001", name: "Widget & Co", quantity: 3, unitCode: "H87", unitPrice: 10, vatCategory: "S", vatRate: 19, lineNet: 30 }]);
     expect(inv.paymentMeans).toEqual({ code: "58", iban: "DE02120300000000202051" });
-    expect(inv.totals).toEqual({ lineNet: 30, taxBasis: 30, taxTotal: 5.7, grandTotal: 35.7, due: 35.7 });
+    expect(inv.totals).toEqual({ lineNet: 30, taxBasis: 30, taxTotal: 5.7, grandTotal: 35.7, due: 35.7, rows: [] });
   });
 
   it("roundtrips through writeCii", () => {

@@ -51,6 +51,8 @@ export interface Invoice {
   deliveryPostalCode?: string;
   /** UNTDID 1001 document type code, as text (a JSON number is accepted): 380 invoice, 381 credit note, 384, 389, 326, 383 ... any code of the EN 16931 list is read and checked. Missing, null or empty is 380. */
   typeCode?: string | number;
+  /** Set by readCii() when the file has no TypeCode (BR-02). Not part of the JSON input. */
+  typeCodeMissing?: boolean;
   currency: CurrencyCode;
   buyerReference?: string; // required by XRechnung
   seller: Party;
