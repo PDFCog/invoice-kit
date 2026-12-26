@@ -6,6 +6,10 @@ All notable changes to this project are listed here. The format follows
 
 ## Unreleased
 
+- A declared tax total within the BR-CO-17 tolerance (one cent per standard-rated row, the grand total following) is now written as declared: the header tax, the grand total, the due amount and the VAT rows all state the caller's figures (the cent is placed on the standard-rated rows in order, so the rows still add up to the header). Outside the tolerance the file still states the computed figures and `check()` reports the error. `writtenFigures()` is exported.
+- The reader accepts only XML decimals in amounts and quantities: `0x10`, `1.6e1`, `Infinity` and `1,5` are refused (before, `Number()` read some of them). `+16` and `.5` are valid xs:decimal and still read.
+- The typeCode message says "text or a number".
+
 - Money is exact decimal arithmetic (BigInt), not binary floats. Each amount, quantity, price and rate is read from the digits it was written
   with, multiplied exactly and rounded half up (half away from zero for negatives) to the cent once: per line, per VAT category and for the totals.
   VAT of 64.50 at 7 % is 4.52 (it was 4.51), 3 x 0.825 is 2.48 (it was 2.47). `writeCii()` writes those figures.

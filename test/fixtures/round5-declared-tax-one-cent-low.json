@@ -1,0 +1,63 @@
+{
+  "number": "R5",
+  "issueDate": "2026-02-01",
+  "currency": "EUR",
+  "seller": {
+    "name": "Acme GmbH",
+    "vatId": "DE123456789",
+    "address": {
+      "street": "Hauptstr. 1",
+      "city": "Berlin",
+      "postalCode": "10115",
+      "country": "DE"
+    },
+    "taxRegistration": "12/345/67890",
+    "legalId": "HRB 1234",
+    "contact": {
+      "name": "Erika Mustermann",
+      "phone": "+49 30 1234567",
+      "email": "billing@acme.example"
+    },
+    "electronicAddress": {
+      "id": "billing@acme.example",
+      "scheme": "EM"
+    }
+  },
+  "buyer": {
+    "name": "Beispiel AG",
+    "vatId": "DE987654321",
+    "address": {
+      "street": "Nebenweg 2",
+      "city": "Hamburg",
+      "postalCode": "20095",
+      "country": "DE"
+    },
+    "electronicAddress": {
+      "id": "einkauf@beispiel.example",
+      "scheme": "EM"
+    }
+  },
+  "lines": [
+    {
+      "id": "1",
+      "name": "Item 1",
+      "quantity": 1,
+      "unitPrice": 64.5,
+      "vatCategory": "S",
+      "vatRate": 7
+    }
+  ],
+  "totals": {
+    "lineNet": 64.5,
+    "taxBasis": 64.5,
+    "taxTotal": 4.51,
+    "grandTotal": 69.01
+  },
+  "paymentMeans": {
+    "code": "58",
+    "iban": "DE89370400440532013000",
+    "bic": "COBADEFFXXX"
+  },
+  "dueDate": "2026-03-01",
+  "buyerReference": "04011000-12345-34"
+}

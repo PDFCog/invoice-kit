@@ -13,6 +13,8 @@ const txt = (x: N): string | undefined => {
 const num = (x: N): number | undefined => {
   const t = txt(x);
   if (t === undefined || t === "") return undefined;
+  // An XML decimal (xs:decimal): digits with an optional sign and point. Not hex ("0x10"), an exponent ("1.6e1"), "Infinity" or a thousands separator.
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(t)) throw new Error(`CII: invalid number "${t}"`);
   const n = Number(t);
   if (!Number.isFinite(n)) throw new Error(`CII: invalid number "${t}"`);
   return n;

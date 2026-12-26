@@ -42,6 +42,26 @@ export function computeTotals(inv: Invoice) {
   return { lineNet, taxBasis: lineNet, taxTotal, grandTotal: fromCents(cents(dec(lineNet)) + cents(dec(taxTotal))) };
 }
 
+/**
+ * The figures a file states. Normally the computed ones. When the caller declared a tax total that is within the BR-CO-17 tolerance of the
+ * computed one (at most one cent for every standard-rated row, and the grand total following as basis + tax), the file states the declared
+ * figures, so it equals the caller's books: the difference is placed on the standard-rated rows, one cent each, in order, so the rows still add
+ * up to the header (BR-CO-14) and each stays within a cent of basis x rate (BR-CO-17). Outside the tolerance the computed figures are written
+ * (check() reports it as an error).
+ */
+export function writtenFigures(inv: Invoice): { rows: TaxBreakdownRow[]; totals: ReturnType<typeof computeTotals> } {
+  const rows = computeBreakdown(inv), totals = computeTotals(inv), t = inv.totals;
+  if (!t || t.taxTotal === undefined || t.grandTotal === undefined) return { rows, totals };
+  const off = cents(dec(t.taxTotal)) - cents(dec(totals.taxTotal));
+  const standard = rows.map((g, i) => (g.category === "S" && g.rate !== 0 ? i : -1)).filter((i) => i >= 0);
+  const size = off < 0n ? -off : off;
+  if (off === 0n || size > BigInt(standard.length)) return { rows, totals };
+  if (!sameCents(t.grandTotal, cents(dec(totals.taxBasis)) + cents(dec(t.taxTotal)))) return { rows, totals };
+  const step = off < 0n ? -1n : 1n;
+  const moved = rows.map((g, i) => (standard.slice(0, Number(size)).includes(i) ? { ...g, tax: fromCents(cents(dec(g.tax)) + step) } : g));
+  return { rows: moved, totals: { ...totals, taxTotal: fromCents(cents(dec(t.taxTotal))), grandTotal: fromCents(cents(dec(totals.taxBasis)) + cents(dec(t.taxTotal))) } };
+}
+
 const sellerIdentified = (p: Party) => !blank(p.vatId) || !blank(p.taxRegistration);
 
 const CATEGORIES: readonly string[] = ["S", "Z", "E", "AE", "K", "G", "O"];
@@ -81,7 +101,7 @@ function shape(inv: unknown): Issue[] {
     else if (Math.abs(v) > MAX_AMOUNT) e(`${p} is too large to be written to the cent`, p);
   };
   for (const k of ["number", "issueDate", "dueDate", "deliveryDate", "deliveryCountry", "deliveryCity", "deliveryPostalCode", "currency", "buyerReference"]) str(inv, k, k);
-  if (inv.typeCode !== undefined && inv.typeCode !== null && typeof inv.typeCode !== "string" && typeof inv.typeCode !== "number") e("typeCode must be text (the document type code)", "typeCode");
+  if (inv.typeCode !== undefined && inv.typeCode !== null && typeof inv.typeCode !== "string" && typeof inv.typeCode !== "number") e("typeCode must be text or a number (the document type code)", "typeCode");
   else if (inv.typeCode !== undefined && inv.typeCode !== null && String(inv.typeCode).trim() !== "" && !TYPE_CODES.includes(String(inv.typeCode).trim())) e(`typeCode must be a document type code of EN 16931 (${TYPE_CODES.join(", ")})`, "typeCode");
   if (inv.dueDate !== undefined && inv.dueDate !== null && typeof inv.dueDate === "string" && !isDate(inv.dueDate)) e("dueDate must be a date written as YYYY-MM-DD", "dueDate");
   for (const role of ["seller", "buyer"]) {
