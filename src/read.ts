@@ -144,6 +144,13 @@ export function readCii(xml: string): Invoice {
       taxTotal = num(s.TaxTotalAmount), grandTotal = num(s.GrandTotalAmount), dueAmt = num(s.DuePayableAmount);
     if (lineNet !== undefined && taxBasis !== undefined && taxTotal !== undefined && grandTotal !== undefined) {
       inv.totals = { lineNet, taxBasis, taxTotal, grandTotal };
+      const rows = headerTaxes.filter((t) => num(t.CalculatedAmount) !== undefined && num(t.BasisAmount) !== undefined).map((t) => {
+        const row: NonNullable<Invoice["totals"]>["rows"] extends (infer R)[] | undefined ? R : never = { category: (txt(t.CategoryCode) ?? "S") as InvoiceLine["vatCategory"], rate: num(t.RateApplicablePercent) ?? 0, basis: num(t.BasisAmount)!, tax: num(t.CalculatedAmount)! };
+        if (txt(t.ExemptionReason)) row.exemptionReason = txt(t.ExemptionReason);
+        if (txt(t.ExemptionReasonCode)) row.exemptionReasonCode = txt(t.ExemptionReasonCode);
+        return row;
+      });
+      if (rows.length) inv.totals.rows = rows;
       if (dueAmt !== undefined) inv.totals.due = dueAmt;
     }
   }

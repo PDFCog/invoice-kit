@@ -49,12 +49,17 @@ export interface Invoice {
   /** Deliver-to city (BT-77) and post code (BT-78); XRechnung requires both whenever deliveryCountry is given (BR-DE-10/11). */
   deliveryCity?: string;
   deliveryPostalCode?: string;
-  typeCode?: "380" | "381" | "384" | "389" | "326" | "383" | (380 | 381 | 384 | 389 | 326 | 383); // a JSON number is accepted and written as text
+  /** UNTDID 1001 document type code, as text (a JSON number is accepted): 380 invoice, 381 credit note, 384, 389, 326, 383 ... any code of the EN 16931 list is read and checked. Missing, null or empty is 380. */
+  typeCode?: string | number;
   currency: CurrencyCode;
   buyerReference?: string; // required by XRechnung
   seller: Party;
   buyer: Party;
   lines: InvoiceLine[];
   paymentMeans?: { code: string; iban?: string; bic?: string };
-  totals?: { lineNet: number; taxBasis: number; taxTotal: number; grandTotal: number; due?: number };
+  totals?: {
+    lineNet: number; taxBasis: number; taxTotal: number; grandTotal: number; due?: number;
+    /** The VAT breakdown rows (BG-23) as a file declares them. Read from XML; when present, check() compares every row, and the header tax total must be their exact sum. */
+    rows?: { category: VatCategory; rate: number; basis: number; tax: number; exemptionReason?: string; exemptionReasonCode?: string }[];
+  };
 }

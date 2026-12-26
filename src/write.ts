@@ -1,6 +1,6 @@
 import type { CiiProfile, Invoice, InvoiceLine, Party } from "./model.js";
 import { assertWritable, computeBreakdown, computeTotals, lineNetOf } from "./check.js";
-import { cents, dec, fromCents } from "./decimal.js";
+import { cents, dec, fromCents, plain } from "./decimal.js";
 
 export type { CiiProfile } from "./model.js";
 
@@ -17,7 +17,13 @@ const amt = (n: number) => {
   if (!/^-?\d+\.\d\d$/.test(text) || Math.abs(n) > 1e12) throw new Error(`Invalid invoice: ${n} cannot be written as an amount`); // never an exponent form
   return text;
 };
-const num = (n: number) => String(Number(n.toFixed(4))); // trims trailing zeros, max 4 decimals
+/** Quantity and price exactly as given (trimmed, never an exponent form), so that a file always validates against what was declared. */
+const num = (n: number) => {
+  const t = plain(n, MAX_DECIMALS);
+  if (t === null) throw new Error(`Invalid invoice: ${n} has more than ${MAX_DECIMALS} decimals`);
+  return t;
+};
+const MAX_DECIMALS = 10;
 
 export function escapeXml(s: string): string {
   return s
@@ -110,7 +116,7 @@ export function writeCii(inv: Invoice, profile: CiiProfile): string {
     `xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" ` +
     `xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">` +
     `<rsm:ExchangedDocumentContext>${profile === "xrechnung" ? `<ram:BusinessProcessSpecifiedDocumentContextParameter><ram:ID>${XRECHNUNG_PROCESS_ID}</ram:ID></ram:BusinessProcessSpecifiedDocumentContextParameter>` : ""}<ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>${escapeXml(guideline)}</ram:ID></ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>` +
-    `<rsm:ExchangedDocument><ram:ID>${escapeXml(inv.number)}</ram:ID><ram:TypeCode>${inv.typeCode ?? "380"}</ram:TypeCode>` +
+    `<rsm:ExchangedDocument><ram:ID>${escapeXml(inv.number)}</ram:ID><ram:TypeCode>${inv.typeCode === undefined || inv.typeCode === null || String(inv.typeCode).trim() === "" ? "380" : String(inv.typeCode).trim()}</ram:TypeCode>` +
     `<ram:IssueDateTime>${date(inv.issueDate)}</ram:IssueDateTime></rsm:ExchangedDocument>` +
     `<rsm:SupplyChainTradeTransaction>${lines}` +
     `<ram:ApplicableHeaderTradeAgreement>` +
