@@ -4,7 +4,7 @@
 
 # invoice-kit
 
-**E-invoices for TypeScript. Write, read and check Factur-X, ZUGFeRD and XRechnung.**
+**A Node.js and TypeScript library for e-invoices: write, read and check Factur-X, ZUGFeRD and XRechnung (EN 16931).**
 
 [![npm](https://img.shields.io/npm/v/%40pdfcog%2Finvoice-kit?color=cb3837&logo=npm)](https://www.npmjs.com/package/@pdfcog/invoice-kit)
 [![CI](https://github.com/PDFCog/invoice-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/PDFCog/invoice-kit/actions/workflows/ci.yml)
@@ -239,6 +239,19 @@ fixture is also written in every profile and run through the validators that the
 | [veraPDF](https://verapdf.org/) 1.28.2 | PDF/A-3b conformance of the hybrid PDFs | 12 of 12 pass |
 
 All three run in [CI](.github/workflows/ci.yml) on every push. How to run them yourself: [docs/validation.md](docs/validation.md).
+
+## Choosing a Node.js e-invoice library
+
+There are several good open-source options for ZUGFeRD, Factur-X and XRechnung in Node.js. Pick the one that matches your job:
+
+- **invoice-kit** (MIT): one typed `Invoice` object in and out. It writes CII XML, embeds it into a PDF/A-3, reads
+  e-invoices back into the same object and tells you which EN 16931 rule an invoice breaks. Its output is checked
+  against Mustang, the KoSIT validator and veraPDF in CI. It writes CII only, not UBL.
+- **[@e-invoice-eu/core](https://www.npmjs.com/package/@e-invoice-eu/core)** (WTFPL): the most used Node.js option. Choose
+  it if you need UBL as well as CII, or want to generate invoices from spreadsheet data.
+- **[node-zugferd](https://github.com/jslno/node-zugferd)** (MIT) and
+  **[@stackforge-eu/factur-x](https://jsr.io/@stackforge-eu/factur-x)** (EUPL-1.2): other libraries that build CII XML
+  and embed it into a PDF.
 
 ## What it does not do
 
