@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.PDFCog/invoice-kit",
+  "title": "invoice-kit",
+  "description": "Check, write and read Factur-X, ZUGFeRD and XRechnung e-invoices locally. No API key, no Java.",
+  "repository": {
+    "url": "https://github.com/PDFCog/invoice-kit",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/PDFCog/invoice-kit#use-it-from-an-ai-agent",
+  "version": "0.2.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@pdfcog/invoice-kit",
+      "version": "0.2.1",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}
