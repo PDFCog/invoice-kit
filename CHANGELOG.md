@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
+## 0.2.2 - 2026-12-27
+
+- Republished so the README shows on npmjs.com again (the 0.2.1 page showed no README). No code changes.
+
 ## 0.2.1 - 2026-12-27
 
 - `mcpName` in package.json and a `server.json`, so the local MCP server (`npx -y @pdfcog/invoice-kit mcp`) can be listed in the
