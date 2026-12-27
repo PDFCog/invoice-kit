@@ -6,11 +6,13 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { check, checkProfile, type Issue } from "./check.js";
 import { embedInPdf, embedOptionsForProfile, extractFromPdf } from "./embed.js";
-import type { CiiProfile, Invoice } from "./model.js";
-import { readCii } from "./read.js";
+import type { CiiProfile, Invoice, Profile } from "./model.js";
+import { readInvoiceXml } from "./read-ubl.js";
 import { writeCii } from "./write.js";
+import { writeInvoice } from "./write-ubl.js";
 
-const PROFILES: CiiProfile[] = ["factur-x-en16931", "zugferd-en16931", "xrechnung"];
+const CII_PROFILES: CiiProfile[] = ["factur-x-en16931", "zugferd-en16931", "xrechnung"];
+const PROFILES: Profile[] = [...CII_PROFILES, "ubl-en16931", "xrechnung-ubl", "peppol-bis-billing"];
 
 export interface ToolDefinition {
   name: string;
@@ -27,8 +29,10 @@ const invoiceProp = {
 const profileProp = {
   type: "string",
   enum: PROFILES,
-  description: "Target format. xrechnung adds the German BR-DE rules (buyerReference, seller contact, electronic addresses).",
+  description: "Target format. CII: factur-x-en16931, zugferd-en16931, xrechnung. UBL 2.1: ubl-en16931, xrechnung-ubl, peppol-bis-billing. " +
+    "xrechnung and xrechnung-ubl add the German BR-DE rules (buyerReference, seller contact, electronic addresses); peppol-bis-billing needs both electronic addresses and a buyerReference.",
 };
+const ciiProfileProp = { ...profileProp, enum: CII_PROFILES, description: "Target format of the embedded XML (CII): factur-x-en16931, zugferd-en16931 or xrechnung." };
 const pathProp = (what: string) => ({ type: "string", description: `Absolute path of ${what}.` });
 
 export const tools: ToolDefinition[] = [
@@ -47,7 +51,7 @@ export const tools: ToolDefinition[] = [
   {
     name: "write_invoice_xml",
     description:
-      "Turn a valid invoice into e-invoice XML (UN/CEFACT CII: Factur-X, ZUGFeRD or XRechnung). Refuses an invoice that " +
+      "Turn a valid invoice into e-invoice XML: UN/CEFACT CII (Factur-X, ZUGFeRD, XRechnung) or UBL 2.1 (EN 16931, XRechnung UBL, Peppol BIS Billing; a credit note type code writes a UBL CreditNote). Refuses an invoice that " +
       "breaks the profile's rules and returns those issues instead. Returns the XML text.",
     inputSchema: {
       type: "object",
@@ -59,7 +63,7 @@ export const tools: ToolDefinition[] = [
   {
     name: "read_invoice",
     description:
-      "Read an e-invoice into the invoice-kit model: a CII XML file, or a Factur-X/ZUGFeRD PDF that carries the XML. " +
+      "Read an e-invoice into the invoice-kit model: a CII or UBL XML file, or a Factur-X/ZUGFeRD PDF that carries the XML. " +
       "It does not read plain PDFs or scans; for those use the PDFCog API (pdf_parse_document). Returns the invoice and the check issues.",
     inputSchema: {
       type: "object",
@@ -78,7 +82,7 @@ export const tools: ToolDefinition[] = [
         pdfPath: pathProp("the PDF/A-3 base PDF"),
         invoice: invoiceProp,
         invoicePath: pathProp("a JSON file holding the invoice, instead of invoice"),
-        profile: profileProp,
+        profile: ciiProfileProp,
         outputPath: pathProp("the new PDF to write"),
       },
       required: ["pdfPath", "profile", "outputPath"],
@@ -107,11 +111,11 @@ function absolute(args: Args, key: string): string {
   if (typeof p !== "string" || !isAbsolute(p)) throw new TypeError(`invoice-kit: ${key} must be an absolute file path`);
   return p;
 }
-function profileOf(args: Args, required: boolean): CiiProfile | undefined {
+function profileOf(args: Args, required: boolean, allowed: readonly Profile[] = PROFILES): Profile | undefined {
   const p = args.profile;
   if (p === undefined && !required) return undefined;
-  if (typeof p !== "string" || !PROFILES.includes(p as CiiProfile)) throw new TypeError(`invoice-kit: profile must be one of ${PROFILES.join(", ")}`);
-  return p as CiiProfile;
+  if (typeof p !== "string" || !allowed.includes(p as Profile)) throw new TypeError(`invoice-kit: profile must be one of ${allowed.join(", ")}`);
+  return p as Profile;
 }
 function invoiceOf(args: Args, pathKey = "path"): Invoice {
   if (args.invoice !== undefined) {
@@ -126,7 +130,7 @@ function invoiceOf(args: Args, pathKey = "path"): Invoice {
     throw new TypeError(`invoice-kit: cannot read invoice JSON ${file}: ${(e as Error).message}`);
   }
 }
-const run = (inv: Invoice, profile?: CiiProfile): Issue[] => (profile ? checkProfile(inv, profile) : check(inv));
+const run = (inv: Invoice, profile?: Profile): Issue[] => (profile ? checkProfile(inv, profile) : check(inv));
 const hasError = (issues: Issue[]) => issues.some((i) => i.severity === "error");
 
 /**
@@ -146,7 +150,7 @@ export async function runTool(name: string, args: unknown): Promise<Record<strin
       const inv = invoiceOf(a);
       const issues = run(inv, profile);
       if (hasError(issues)) return { valid: false, issues };
-      return { valid: true, issues, xml: writeCii(inv, profile) };
+      return { valid: true, issues, xml: writeInvoice(inv, profile) };
     }
     case "read_invoice": {
       let buf: Buffer;
@@ -158,11 +162,11 @@ export async function runTool(name: string, args: unknown): Promise<Record<strin
         if (!got) return { found: false, message: "No embedded invoice XML found in this PDF. It is a plain PDF; use the PDFCog API to read it." };
         xml = got;
       } else xml = buf.toString("utf8");
-      const invoice = readCii(xml);
-      return { found: true, invoice, issues: check(invoice) };
+      const { syntax, invoice } = readInvoiceXml(xml);
+      return { found: true, syntax, invoice, issues: check(invoice) };
     }
     case "embed_invoice_pdf": {
-      const profile = profileOf(a, true)!;
+      const profile = profileOf(a, true, CII_PROFILES) as CiiProfile;
       const pdfPath = absolute(a, "pdfPath");
       const outputPath = absolute(a, "outputPath");
       if (resolve(outputPath) === resolve(pdfPath)) throw new TypeError("invoice-kit: outputPath must differ from pdfPath");

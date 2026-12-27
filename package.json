@@ -1,8 +1,8 @@
 {
   "name": "@pdfcog/invoice-kit",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "mcpName": "io.github.PDFCog/invoice-kit",
-  "description": "Node.js and TypeScript library for ZUGFeRD, XRechnung and Factur-X e-invoices (EN 16931, CII): write, read and check them, embed into PDF/A-3, CLI and MCP server.",
+  "description": "Node.js and TypeScript library for ZUGFeRD, XRechnung, Factur-X and Peppol e-invoices (EN 16931, CII and UBL): write, read and check them, embed into PDF/A-3, CLI and MCP server.",
   "keywords": [
     "e-invoice",
     "einvoice",
@@ -13,6 +13,8 @@
     "zugferd",
     "xrechnung",
     "cii",
+    "ubl",
+    "peppol",
     "cross-industry-invoice",
     "pdf-a3",
     "invoice",

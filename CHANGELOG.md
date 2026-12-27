@@ -4,6 +4,20 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
+## 0.3.0 - 2026-12-27
+
+- UBL 2.1: `writeUbl(invoice, { profile })` writes an `Invoice`, or a `CreditNote` for credit note type codes (381, 396, 81, 83, ...;
+  `CREDIT_NOTE_TYPE_CODES`), for the profiles `ubl-en16931`, `xrechnung-ubl` (CustomizationID
+  `urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0`, ProfileID `urn:fdc:peppol.eu:2017:poacc:billing:01:1.0`) and
+  `peppol-bis-billing`. Same model, same figures (`writtenFigures`) and decimal rules as `writeCii()`.
+- `readUbl()` reads UBL Invoice and CreditNote into the model; `readInvoiceXml()` reads CII or UBL and says which (`detectSyntax()`),
+  `ublProfileOf()` names the profile a UBL file declares. `writeInvoice(invoice, profile)` writes any profile.
+- `checkProfile()` accepts the UBL profiles: `xrechnung-ubl` has the BR-DE rules of `xrechnung`; `peppol-bis-billing` needs both
+  electronic addresses and a buyer reference (PEPPOL-EN16931-R003, R010, R020).
+- The CLI `write` and `read`, and the `write_invoice_xml` / `read_invoice` tools take UBL too; `embed` stays CII.
+- `scripts/validate-ubl.sh`: KoSIT validator (UBL 2.1 XSD, CEN EN 16931 UBL schematron, XRechnung schematron) on the UBL output of every
+  fixture, plus a write -> read -> write round trip. Runs in CI. The Peppol BIS schematron is not part of it.
+
 ## 0.2.2 - 2026-12-27
 
 - Republished so the README shows on npmjs.com again (the 0.2.1 page showed no README). No code changes.

@@ -12,7 +12,7 @@ const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
 const INSTRUCTIONS =
   "Use check_invoice to find what is wrong with an invoice before writing it, fix every error it names, then " +
-  "write_invoice_xml (Factur-X, ZUGFeRD or XRechnung) or embed_invoice_pdf. read_invoice reads e-invoices only; " +
+  "write_invoice_xml (Factur-X, ZUGFeRD, XRechnung CII, or UBL: EN 16931, XRechnung UBL, Peppol BIS Billing) or embed_invoice_pdf. read_invoice reads e-invoices only; " +
   "plain PDFs and scans are read by the PDFCog MCP server at https://api.pdfcog.com/mcp (pdf_parse_document).";
 
 const serverInfo = {
