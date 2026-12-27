@@ -4,6 +4,11 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
+## 0.2.1 - 2026-12-27
+
+- `mcpName` in package.json and a `server.json`, so the local MCP server (`npx -y @pdfcog/invoice-kit mcp`) can be listed in the
+  official MCP Registry as `io.github.PDFCog/invoice-kit`. No code changes.
+
 ## 0.2.0 - 2026-12-26
 
 - A declared tax total within the BR-CO-17 tolerance (one cent per standard-rated row, the grand total following) is now written as declared: the header tax, the grand total, the due amount and the VAT rows all state the caller's figures (the cent is placed on the standard-rated rows in order, so the rows still add up to the header). Outside the tolerance the file still states the computed figures and `check()` reports the error. `writtenFigures()` is exported.

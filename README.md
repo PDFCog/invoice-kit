@@ -186,6 +186,8 @@ without you writing glue code. No extra dependencies.
 { "mcpServers": { "invoice-kit": { "command": "npx", "args": ["-y", "@pdfcog/invoice-kit", "mcp"] } } }
 ```
 
+It is listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.PDFCog/invoice-kit`.
+
 Tools: `check_invoice` (EN 16931 arithmetic, VAT, IBAN, profile rules, each issue with a rule id and field path),
 `write_invoice_xml`, `read_invoice` and `embed_invoice_pdf`. It reads and writes local files, so it needs no upload.
 
