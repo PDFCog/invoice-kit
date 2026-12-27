@@ -1,4 +1,4 @@
-import { XMLParser, XMLValidator } from "fast-xml-parser";
+import { parseToNodes } from "./xml.js";
 import type { Invoice, InvoiceLine, Party, Profile } from "./model.js";
 import { readCii } from "./read.js";
 import { UBL_CUSTOMIZATION_IDS } from "./write-ubl.js";
@@ -29,12 +29,7 @@ const attr = (x: N, name: string): string | undefined => (typeof x === "object" 
 
 function parse(xml: string): N {
   if (typeof xml !== "string") throw new Error("The invoice XML must be a string");
-  const valid = XMLValidator.validate(xml);
-  if (valid !== true) throw new Error(`Malformed XML: ${valid.err.msg} (line ${valid.err.line})`);
-  return new XMLParser({
-    ignoreAttributes: false, attributeNamePrefix: "@_", removeNSPrefix: true,
-    parseTagValue: false, parseAttributeValue: false, trimValues: false, processEntities: true,
-  }).parse(xml);
+  return parseToNodes(xml);
 }
 
 function party(wrapper: N): Party {

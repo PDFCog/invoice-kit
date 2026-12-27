@@ -54,7 +54,7 @@ Node 20 or later.
 3. Use the official rule id (`BR-…`, `BR-DE-…`) in new issues, and the business term (`BT-…`) in comments.
 4. If you change what the writer outputs, run the external validators: see [docs/validation.md](docs/validation.md).
    A change that makes Mustang, KoSIT or veraPDF reject a fixture will not be merged.
-5. Keep dependencies at two. A new runtime dependency needs a strong reason.
+5. Keep runtime dependencies at zero. Dev dependencies (such as `pdf-lib` and `fast-xml-parser`, used only as independent oracles in the tests) are fine.
 
 ## Scope
 

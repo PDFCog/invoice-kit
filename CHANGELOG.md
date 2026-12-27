@@ -13,6 +13,16 @@ All notable changes to this project are listed here. The format follows
 - CLI: `invoice-kit xrechnung <invoice.pdf>` and `invoice-kit from-pdf <pdf|url> --profile ...`, with `--set field=value`, `--with extra.json`,
   `--json` and `--offline`.
 - Agent tool `pdf_to_einvoice` (MCP server and `@pdfcog/invoice-kit/ai`).
+- **Zero runtime dependencies.** `pdf-lib` and `fast-xml-parser` are replaced by our own code (`src/pdf.ts`, `src/xml.ts`). The API is unchanged.
+  - XML: a strict XML 1.0 reader (well-formedness, line numbers, DOCTYPE entities never expanded, external entities refused). Character
+    references such as `&#252;` are now decoded (they were kept as text before).
+  - PDF: `embedInPdf()` now appends an incremental update instead of rewriting the file, so every original byte (and any earlier
+    signature's byte range) is kept. Reads xref tables, xref streams, hybrid files, object streams, Flate with predictors, ASCIIHex and
+    ASCII85. A file with a broken xref, wrong stream lengths or comments in its xref is rebuilt and written whole with a clean xref.
+    Encrypted files are refused with a clear message.
+  - Checked: the full test suite, KoSIT, Mustang and veraPDF give exactly the results of 0.3.0 on every fixture, and on the 1,135 PDFs of
+    the pdf.js test suite embedding works on 1,100 files (pdf-lib: 1,092) with every page kept and the attachment readable by pdf-lib,
+    pypdf and pdf.js.
 
 ## 0.3.0 - 2026-12-27
 

@@ -1,6 +1,6 @@
-import { PDFDocument, PDFName, PDFString, PDFHexString, PDFDict, PDFArray, PDFRawStream, PDFRef, decodePDFRawStream } from "pdf-lib";
-import type { PDFContext } from "pdf-lib";
-import { XMLValidator } from "fast-xml-parser";
+import { PdfDoc, PdfDict, PdfError, PdfRef, PdfStream, PdfString, name } from "./pdf.js";
+import type { PdfValue } from "./pdf.js";
+import { xmlProblem } from "./xml.js";
 
 /**
  * Embed CII XML into a PDF as an associated file (Factur-X / ZUGFeRD / XRechnung) and read it back.
@@ -99,8 +99,8 @@ export function mergeXmp(existing: string | null, filename: string, conformance:
     if (!forcePdfaClaim) throw new Error("Base PDF has no XMP metadata, so it does not claim PDF/A-3; refusing to add a PDF/A-3 claim (pass forcePdfaClaim to override)");
     return freshXmp(vals);
   }
-  const ok = XMLValidator.validate(existing.replace(/<\?xpacket[^?]*\?>/g, ""));
-  if (ok !== true) throw new Error(`Existing XMP is not well-formed XML: ${ok.err.msg}`);
+  const ok = xmlProblem(existing.replace(/<\?xpacket[^?]*\?>/g, ""));
+  if (ok) throw new Error(`Existing XMP is not well-formed XML: ${ok.msg}`);
   let x = existing;
 
   // ---- PDF/A identification ----
@@ -156,8 +156,8 @@ export function mergeXmp(existing: string | null, filename: string, conformance:
     }
   }
 
-  const done = XMLValidator.validate(x.replace(/<\?xpacket[^?]*\?>/g, ""));
-  if (done !== true) throw new Error(`Internal error: merged XMP is not well-formed (${done.err.msg})`);
+  const done = xmlProblem(x.replace(/<\?xpacket[^?]*\?>/g, ""));
+  if (done) throw new Error(`Internal error: merged XMP is not well-formed (${done.msg})`);
   return x;
 }
 
@@ -170,61 +170,85 @@ function insertDescription(xmp: string, block: string): string {
 }
 
 // ---------------------------------------------------------------- name tree helpers
-const keyText = (o: unknown): string | undefined => (o instanceof PDFString || o instanceof PDFHexString ? o.decodeText() : undefined);
+/** An object reached through the tree, with the indirect object that holds it (to be rewritten when it changes). */
+interface Held<T> { value: T; owner: PdfRef }
 
-function collectNames(node: PDFDict, out: string[] = [], depth = 0): string[] {
+async function hold(doc: PdfDoc, v: PdfValue | undefined, owner: PdfRef): Promise<Held<PdfValue> | undefined> {
+  if (v === undefined) return undefined;
+  if (v instanceof PdfRef) return { value: await doc.resolve(v), owner: v };
+  return { value: v, owner };
+}
+const keyText = (o: PdfValue | undefined): string | undefined => (o instanceof PdfString ? o.text() : undefined);
+
+async function collectNames(doc: PdfDoc, node: PdfDict, out: string[] = [], depth = 0): Promise<string[]> {
   if (depth > 32) throw new Error("EmbeddedFiles name tree is too deep");
-  const kids = node.lookupMaybe(PDFName.of("Kids"), PDFArray);
-  if (kids) for (let i = 0; i < kids.size(); i++) { const k = kids.lookupMaybe(i, PDFDict); if (k) collectNames(k, out, depth + 1); }
-  const names = node.lookupMaybe(PDFName.of("Names"), PDFArray);
-  if (names) for (let i = 0; i + 1 < names.size(); i += 2) { const k = keyText(names.lookup(i)); if (k !== undefined) out.push(k); }
+  const kids = await doc.resolve(node.get("Kids") ?? null);
+  if (Array.isArray(kids)) for (const k of kids) { const kd = await doc.resolve(k); if (kd instanceof PdfDict) await collectNames(doc, kd, out, depth + 1); }
+  const names = await doc.resolve(node.get("Names") ?? null);
+  if (Array.isArray(names)) for (let i = 0; i + 1 < names.length; i += 2) { const k = keyText(await doc.resolve(names[i]!)); if (k !== undefined) out.push(k); }
   return out;
 }
 
-function widenLimits(ctx: PDFContext, node: PDFDict, key: string): void {
-  const lim = node.lookupMaybe(PDFName.of("Limits"), PDFArray);
-  if (!lim || lim.size() < 2) return;
-  const lo = keyText(lim.lookup(0)), hi = keyText(lim.lookup(1));
-  if (lo === undefined || key < lo) lim.set(0, PDFHexString.fromText(key));
-  if (hi === undefined || key > hi) lim.set(1, PDFHexString.fromText(key));
-  void ctx;
+/** Records every indirect object the insertion changes, so the update rewrites exactly those. */
+class Touched {
+  private readonly map = new Map<number, PdfRef>();
+  add(ref: PdfRef): void { this.map.set(ref.num, ref); }
+  /** Objects are changed in place, so each touched object's current value is what gets written. */
+  async apply(doc: PdfDoc): Promise<void> { for (const ref of this.map.values()) doc.update(ref, await doc.getObject(ref.num)); }
 }
 
-function insertIntoTree(ctx: PDFContext, node: PDFDict, key: string, value: PDFRef, depth = 0): void {
+async function widenLimits(doc: PdfDoc, node: Held<PdfDict>, key: string, touched: Touched): Promise<void> {
+  const lim = await hold(doc, node.value.get("Limits"), node.owner);
+  if (!lim || !Array.isArray(lim.value) || lim.value.length < 2) return;
+  const arr = lim.value;
+  const lo = keyText(await doc.resolve(arr[0]!)), hi = keyText(await doc.resolve(arr[1]!));
+  let changed = false;
+  if (lo === undefined || key < lo) { arr[0] = PdfString.utf16(key); changed = true; }
+  if (hi === undefined || key > hi) { arr[1] = PdfString.utf16(key); changed = true; }
+  if (changed) touched.add(lim.owner);
+}
+
+async function insertIntoTree(doc: PdfDoc, node: Held<PdfDict>, key: string, value: PdfRef, touched: Touched, depth = 0): Promise<void> {
   if (depth > 32) throw new Error("EmbeddedFiles name tree is too deep");
-  const kids = node.lookupMaybe(PDFName.of("Kids"), PDFArray);
-  if (kids && kids.size() > 0) {
+  const kidsH = await hold(doc, node.value.get("Kids"), node.owner);
+  if (kidsH && Array.isArray(kidsH.value) && kidsH.value.length > 0) {
+    const kids = kidsH.value;
     let pick = 0;
-    for (let i = 0; i < kids.size(); i++) {
-      const lim = kids.lookupMaybe(i, PDFDict)?.lookupMaybe(PDFName.of("Limits"), PDFArray);
-      const lo = lim ? keyText(lim.lookup(0)) : undefined;
+    for (let i = 0; i < kids.length; i++) {
+      const kd = await doc.resolve(kids[i]!);
+      const lim = kd instanceof PdfDict ? await doc.resolve(kd.get("Limits") ?? null) : null;
+      const lo = Array.isArray(lim) ? keyText(await doc.resolve(lim[0] ?? null)) : undefined;
       if (lo !== undefined && lo <= key) pick = i;
     }
-    const kid = kids.lookupMaybe(pick, PDFDict);
-    if (!kid) throw new Error("EmbeddedFiles /Kids entry is not a dictionary");
-    insertIntoTree(ctx, kid, key, value, depth + 1);
-    widenLimits(ctx, node, key);
+    const kid = await hold(doc, kids[pick], kidsH.owner);
+    if (!kid || !(kid.value instanceof PdfDict)) throw new Error("EmbeddedFiles /Kids entry is not a dictionary");
+    await insertIntoTree(doc, { value: kid.value, owner: kid.owner }, key, value, touched, depth + 1);
+    await widenLimits(doc, node, key, touched);
     return;
   }
-  let names = node.lookupMaybe(PDFName.of("Names"), PDFArray);
-  if (!names) { names = ctx.obj([]); node.set(PDFName.of("Names"), names); }
-  let at = names.size();
-  for (let i = 0; i + 1 < names.size(); i += 2) {
-    const k = keyText(names.lookup(i));
+  let namesH = await hold(doc, node.value.get("Names"), node.owner);
+  if (!namesH || !Array.isArray(namesH.value)) { namesH = { value: [], owner: node.owner }; node.value.set("Names", namesH.value); }
+  const names = namesH.value as PdfValue[];
+  let at = names.length;
+  for (let i = 0; i + 1 < names.length; i += 2) {
+    const k = keyText(await doc.resolve(names[i]!));
     if (k !== undefined && k > key) { at = i; break; }
   }
-  names.insert(at, value);
-  names.insert(at, PDFHexString.fromText(key));
-  widenLimits(ctx, node, key);
+  names.splice(at, 0, PdfString.utf16(key), value);
+  touched.add(namesH.owner);
+  await widenLimits(doc, node, key, touched);
 }
 
 // ---------------------------------------------------------------- public API
-/** A damaged PDF can make the PDF parser fail deep inside with a TypeError; callers get one clear error instead. */
+/** A damaged PDF gives callers one clear error instead of a parser detail. */
 async function readable<T>(pdf: unknown, work: () => Promise<T>): Promise<T> {
   if (!(pdf instanceof Uint8Array)) throw new Error("The PDF must be given as a Uint8Array (a Node Buffer works)");
   try { return await work(); }
   catch (err) {
-    if (err instanceof TypeError || err instanceof RangeError) throw new Error(`Not a readable PDF: the file is damaged or incomplete (${err.message})`);
+    if (err instanceof PdfError || err instanceof TypeError || err instanceof RangeError) {
+      if (err instanceof PdfError && /encrypted/.test(err.message)) throw new Error(`Not a readable PDF: ${err.message}`);
+      throw new Error(`Not a readable PDF: the file is damaged or incomplete (${err.message})`);
+    }
     throw err;
   }
 }
@@ -237,19 +261,20 @@ async function embedRaw(pdf: Uint8Array, xml: string, opts: EmbedOptions): Promi
   if (!ALLOWED.has(filename)) throw new Error(`filename must be one of: ${[...ALLOWED].join(", ")}`);
   const conformance = opts.conformance ?? (filename === "xrechnung.xml" ? "XRECHNUNG" : "EN 16931");
   if (!CONFORMANCE.has(conformance)) throw new Error(`conformance must be one of: ${[...CONFORMANCE].join(", ")}`);
-  const valid = XMLValidator.validate(xml);
-  if (valid !== true) throw new Error(`Malformed XML: ${valid.err.msg} (line ${valid.err.line})`);
+  const valid = xmlProblem(xml);
+  if (valid) throw new Error(`Malformed XML: ${valid.msg} (line ${valid.line})`);
 
-  const doc = await PDFDocument.load(pdf, { updateMetadata: false });
-  const ctx = doc.context;
-  const catalog = doc.catalog;
+  const doc = await PdfDoc.load(pdf);
+  const catalogRef = doc.rootRef;
+  const catalog = await doc.resolve(catalogRef);
+  if (!(catalog instanceof PdfDict)) throw new PdfError("/Root is not a dictionary");
+  const touched = new Touched();
 
   // XMP first: it may throw (PDF/A policy) before anything is modified.
-  const mdObj = catalog.lookup(PDFName.of("Metadata"));
-  const mdStream = mdObj instanceof PDFRawStream ? mdObj : undefined;
+  const md = await doc.resolve(catalog.get("Metadata") ?? null);
   let existingXmp: string | null = null;
-  if (mdStream) {
-    const raw = decodePDFRawStream(mdStream).decode();
+  if (md instanceof PdfStream) {
+    const raw = await doc.decode(md);
     if ((raw[0] === 0xfe && raw[1] === 0xff) || (raw[0] === 0xff && raw[1] === 0xfe)) throw new Error("Existing XMP is UTF-16; cannot merge");
     existingXmp = new TextDecoder("utf-8").decode(raw);
   }
@@ -257,39 +282,48 @@ async function embedRaw(pdf: Uint8Array, xml: string, opts: EmbedOptions): Promi
 
   // Embedded file + filespec
   const bytes = new TextEncoder().encode(xml);
-  const efRef = ctx.register(ctx.stream(bytes, {
-    Type: "EmbeddedFile",
-    Subtype: "text/xml",
-    Params: ctx.obj({ Size: bytes.length, ModDate: PDFString.fromDate(new Date()) }),
-  }));
-  const fsRef = ctx.register(ctx.obj({
-    Type: "Filespec",
-    F: PDFString.of(filename),
-    UF: PDFHexString.fromText(filename),
-    Desc: PDFString.of("Factur-X invoice data"),
-    AFRelationship: "Alternative",
-    EF: { F: efRef, UF: efRef },
+  const efRef = doc.add(new PdfStream(PdfDict.of({
+    Type: name("EmbeddedFile"),
+    Subtype: name("text/xml"),
+    Params: PdfDict.of({ Size: bytes.length, ModDate: PdfString.date(new Date()) }),
+  }), bytes));
+  const fsRef = doc.add(PdfDict.of({
+    Type: name("Filespec"),
+    F: PdfString.latin1(filename),
+    UF: PdfString.utf16(filename),
+    Desc: PdfString.latin1("Factur-X invoice data"),
+    AFRelationship: name("Alternative"),
+    EF: PdfDict.of({ F: efRef, UF: efRef }),
   }));
 
   // Names -> EmbeddedFiles name tree (merge, never overwrite)
-  let namesDict = catalog.lookupMaybe(PDFName.of("Names"), PDFDict);
-  if (!namesDict) { namesDict = ctx.obj({}); catalog.set(PDFName.of("Names"), ctx.register(namesDict)); }
-  const tree = namesDict.lookupMaybe(PDFName.of("EmbeddedFiles"), PDFDict);
-  if (tree) {
-    if (collectNames(tree).includes(filename)) throw new Error(`PDF already contains an embedded file named ${filename}`);
-    insertIntoTree(ctx, tree, filename, fsRef);
+  let namesH = await hold(doc, catalog.get("Names"), catalogRef);
+  if (!namesH || !(namesH.value instanceof PdfDict)) {
+    const ref = doc.add(new PdfDict());
+    catalog.set("Names", ref);
+    namesH = { value: await doc.resolve(ref), owner: ref };
+  }
+  const namesDict = namesH.value as PdfDict;
+  const treeH = await hold(doc, namesDict.get("EmbeddedFiles"), namesH.owner);
+  if (treeH && treeH.value instanceof PdfDict) {
+    if ((await collectNames(doc, treeH.value)).includes(filename)) throw new Error(`PDF already contains an embedded file named ${filename}`);
+    await insertIntoTree(doc, { value: treeH.value, owner: treeH.owner }, filename, fsRef, touched);
   } else {
-    namesDict.set(PDFName.of("EmbeddedFiles"), ctx.register(ctx.obj({ Names: [PDFHexString.fromText(filename), fsRef] })));
+    namesDict.set("EmbeddedFiles", doc.add(PdfDict.of({ Names: [PdfString.utf16(filename), fsRef] })));
+    touched.add(namesH.owner);
   }
 
   // Catalog /AF
-  const af = catalog.lookupMaybe(PDFName.of("AF"), PDFArray);
-  if (af) af.push(fsRef); else catalog.set(PDFName.of("AF"), ctx.obj([fsRef]));
+  const afH = await hold(doc, catalog.get("AF"), catalogRef);
+  if (afH && Array.isArray(afH.value)) { afH.value.push(fsRef); touched.add(afH.owner); }
+  else catalog.set("AF", [fsRef]);
 
   // XMP (uncompressed, as PDF/A requires for the Metadata stream)
-  catalog.set(PDFName.of("Metadata"), ctx.register(ctx.stream(new TextEncoder().encode(merged), { Type: "Metadata", Subtype: "XML" })));
+  catalog.set("Metadata", doc.add(new PdfStream(PdfDict.of({ Type: name("Metadata"), Subtype: name("XML") }), new TextEncoder().encode(merged))));
 
-  return doc.save({ useObjectStreams: false });
+  touched.add(catalogRef);
+  await touched.apply(doc);
+  return doc.save();
 }
 
 /** Returns the embedded factur-x.xml / xrechnung.xml as text, or null if the PDF has no such attachment. */
@@ -297,30 +331,35 @@ export function extractFromPdf(pdf: Uint8Array): Promise<string | null> {
   return readable(pdf, () => extractRaw(pdf));
 }
 async function extractRaw(pdf: Uint8Array): Promise<string | null> {
-  const doc = await PDFDocument.load(pdf, { updateMetadata: false });
-  const tree = doc.catalog.lookupMaybe(PDFName.of("Names"), PDFDict)?.lookupMaybe(PDFName.of("EmbeddedFiles"), PDFDict);
-  if (!tree) return null;
-  const walk = (node: PDFDict, depth: number): string | null => {
+  const doc = await PdfDoc.load(pdf);
+  const catalog = await doc.resolve(doc.rootRef);
+  if (!(catalog instanceof PdfDict)) return null;
+  const names = await doc.resolve(catalog.get("Names") ?? null);
+  const tree = names instanceof PdfDict ? await doc.resolve(names.get("EmbeddedFiles") ?? null) : null;
+  if (!(tree instanceof PdfDict)) return null;
+  const walk = async (node: PdfDict, depth: number): Promise<string | null> => {
     if (depth > 32) return null;
-    const list = node.lookupMaybe(PDFName.of("Names"), PDFArray);
-    if (list) {
-      for (let i = 0; i + 1 < list.size(); i += 2) {
-        const spec = list.lookupMaybe(i + 1, PDFDict);
-        if (!spec) continue;
-        const name = keyText(spec.lookup(PDFName.of("UF"))) ?? keyText(spec.lookup(PDFName.of("F")));
-        if (!name || !ALLOWED.has(name.toLowerCase())) continue;
-        const stream = spec.lookupMaybe(PDFName.of("EF"), PDFDict)?.lookup(PDFName.of("F"));
-        if (!(stream instanceof PDFRawStream)) continue;
-        return new TextDecoder().decode(decodePDFRawStream(stream).decode());
+    const list = await doc.resolve(node.get("Names") ?? null);
+    if (Array.isArray(list)) {
+      for (let i = 0; i + 1 < list.length; i += 2) {
+        const spec = await doc.resolve(list[i + 1]!);
+        if (!(spec instanceof PdfDict)) continue;
+        const nm = keyText(await doc.resolve(spec.get("UF") ?? null)) ?? keyText(await doc.resolve(spec.get("F") ?? null));
+        if (!nm || !ALLOWED.has(nm.toLowerCase())) continue;
+        const ef = await doc.resolve(spec.get("EF") ?? null);
+        const stream = ef instanceof PdfDict ? await doc.resolve(ef.get("F") ?? null) : null;
+        if (!(stream instanceof PdfStream)) continue;
+        return new TextDecoder().decode(await doc.decode(stream));
       }
     }
-    const kids = node.lookupMaybe(PDFName.of("Kids"), PDFArray);
-    if (kids) for (let i = 0; i < kids.size(); i++) {
-      const k = kids.lookupMaybe(i, PDFDict);
-      const r = k ? walk(k, depth + 1) : null;
+    const kids = await doc.resolve(node.get("Kids") ?? null);
+    if (Array.isArray(kids)) for (const k of kids) {
+      const kd = await doc.resolve(k);
+      const r = kd instanceof PdfDict ? await walk(kd, depth + 1) : null;
       if (r !== null) return r;
     }
     return null;
   };
   return walk(tree, 0);
 }
+

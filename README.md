@@ -23,7 +23,7 @@ Give it a plain invoice object. It tells you which EN 16931 rule the invoice bre
 that tax authorities and accounting systems accept, and attaches that XML to your PDF. It reads those
 files back into the same object.
 
-- **Two small dependencies** (`pdf-lib`, `fast-xml-parser`). No Java, no native code, no network calls (the one opt-in exception is `fromPdf()` on a PDF with no XML, below).
+- **Zero dependencies.** Its own strict XML reader and its own PDF reader and writer, so `npm i` adds one package. No Java, no native code, no network calls (the one opt-in exception is `fromPdf()` on a PDF with no XML, below).
 - **Any invoice PDF to XRechnung.** `fromPdf()` and `invoice-kit xrechnung invoice.pdf` turn an ordinary invoice PDF into a checked XRechnung, ZUGFeRD or Peppol file.
 - **Fully typed.** One `Invoice` type in, the same type out, plus a JSON Schema for other languages.
 - **Checked by the real validators.** Every profile is run through Mustang, the KoSIT validator and veraPDF.
