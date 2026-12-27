@@ -8,13 +8,13 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/PDFCog/invoice-kit#use-it-from-an-ai-agent",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@pdfcog/invoice-kit",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "transport": {
         "type": "stdio"
       },
