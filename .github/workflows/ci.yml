@@ -96,6 +96,9 @@ jobs:
           STRICT: "1"
         run: scripts/validate-ci.sh out/validate
 
+      - name: Validate generated UBL (KoSIT, round trip)
+        run: NO_BUILD=1 scripts/validate-ubl.sh out/validate-ubl
+
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: validation-output, path: out/validate, if-no-files-found: ignore }

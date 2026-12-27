@@ -35,6 +35,15 @@ describe.skipIf(!existsSync("dist/cli.js"))("cli (built)", () => {
     expect(r.status).toBe(0);
     expect(JSON.parse(r.stdout).number).toBe("RE-2026-0042");
   });
+  it("write --profile xrechnung-ubl produces UBL that read understands; embed refuses a UBL profile", () => {
+    const o = join(mkdtempSync(join(tmpdir(), "ik-")), "o.xml");
+    expect(run("write", "test/fixtures/full.json", "--profile", "xrechnung-ubl", "-o", o).status).toBe(0);
+    expect(readFileSync(o, "utf8")).toContain('<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"');
+    const r = run("read", o);
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout).number).toBe("RE-2026-0042");
+    expect(run("embed", "test/fixtures/base-pdfa3b.pdf", "test/fixtures/full.json", "--profile", "xrechnung-ubl", "-o", o + ".pdf").status).toBe(2);
+  });
   describe("embed", () => {
     const tmp = mkdtempSync(join(tmpdir(), "ik-embed-"));
     const embed = (profile: string, ...extra: string[]) => {

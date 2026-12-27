@@ -38,6 +38,12 @@ failure, so a green run means all three really ran.
 
 For a quicker XML-only run (Mustang and KoSIT, no PDFs): `scripts/validate-local.sh`.
 
+UBL 2.1 output: `KOSIT_JAR=... KOSIT_SCENARIOS=... scripts/validate-ubl.sh` writes every fixture in the profiles `ubl-en16931`,
+`xrechnung-ubl` and `peppol-bis-billing` (where `checkProfile()` passes) and runs the KoSIT validator on them: the UBL 2.1 XSD and the CEN
+EN 16931 UBL schematron for all, plus the XRechnung schematron for `xrechnung-ubl`. The Peppol BIS Billing schematron is not in the KoSIT
+configuration, so for `peppol-bis-billing` only the XSD and the EN 16931 rules are checked. It also reads each file back and writes it again
+(the bytes must be the same). On 2026-12-27: 26 EN 16931, 25 XRechnung UBL and 25 Peppol files, all accepted.
+
 Where to get the tools:
 
 | Tool | Download |

@@ -5,16 +5,19 @@ import { parseArgs } from "node:util";
 
 const USAGE = `Usage:
   invoice-kit check <invoice.json> [--profile <profile>]
-  invoice-kit write <invoice.json> --profile <factur-x-en16931|zugferd-en16931|xrechnung> -o <out.xml>
+  invoice-kit write <invoice.json> --profile <profile> -o <out.xml>
+    (CII: factur-x-en16931, zugferd-en16931, xrechnung; UBL 2.1: ubl-en16931, xrechnung-ubl, peppol-bis-billing)
   invoice-kit read  <file.xml|file.pdf>
-  invoice-kit embed <in.pdf> <invoice.json> --profile <profile> -o <out.pdf> [--force-pdfa-claim]
-    (in.pdf must already be PDF/A-3; embed refuses a base that does not claim PDF/A-3 unless --force-pdfa-claim)
+    (CII or UBL XML, or a PDF carrying the XML)
+  invoice-kit embed <in.pdf> <invoice.json> --profile <cii-profile> -o <out.pdf> [--force-pdfa-claim]
+    (CII profiles only; in.pdf must already be PDF/A-3; embed refuses a base that does not claim PDF/A-3 unless --force-pdfa-claim)
   invoice-kit mcp
     (run as an MCP server for AI agents over stdin and stdout)
 Exit codes: 0 ok, 1 invalid, 2 usage error`;
 
-const PROFILES = ["factur-x-en16931", "zugferd-en16931", "xrechnung"];
-const WRITERS = ["writeCii", "writeXml", "toXml"];
+const CII_PROFILES = ["factur-x-en16931", "zugferd-en16931", "xrechnung"];
+const PROFILES = [...CII_PROFILES, "ubl-en16931", "xrechnung-ubl", "peppol-bis-billing"];
+const WRITERS = ["writeInvoice", "writeCii", "writeXml", "toXml"];
 class UsageError extends Error {}
 class InvalidError extends Error {}
 
@@ -95,14 +98,14 @@ async function run(argv: string[]): Promise<void> {
         if (!got) throw new InvalidError(`${pos[0]}: no embedded invoice XML found`);
         xml = got as string;
       } else xml = buf.toString("utf8");
-      console.log(JSON.stringify(pick(m, ["readCii", "read", "readInvoice"], "a CII reader")(xml), null, 2));
+      console.log(JSON.stringify((pick(m, ["readInvoiceXml"], "an XML reader")(xml) as { invoice: unknown }).invoice, null, 2));
       return;
     }
     case "embed": {
       need(2);
       const o = out(values.output, cmd);
       if (!values.profile) throw new UsageError("embed: --profile is required");
-      if (!PROFILES.includes(values.profile)) throw new UsageError(`embed: unknown profile: ${values.profile}`);
+      if (!CII_PROFILES.includes(values.profile)) throw new UsageError(`embed: unknown profile: ${values.profile} (embedding writes CII: ${CII_PROFILES.join(", ")})`);
       const { m, inv } = await loadValid(pos[1]!, values.profile);
       // Filename and fx:ConformanceLevel come from the profile (xrechnung -> xrechnung.xml/XRECHNUNG, else factur-x.xml/EN 16931).
       let ep: Record<string, string>;

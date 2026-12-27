@@ -1,6 +1,6 @@
 import type { CiiProfile, Invoice, InvoiceLine, Party } from "./model.js";
 import { assertWritable, lineNetOf, writtenFigures } from "./check.js";
-import { cents, dec, fromCents, plain } from "./decimal.js";
+import { amt, escapeXml, num } from "./format.js";
 
 export type { CiiProfile } from "./model.js";
 
@@ -12,24 +12,7 @@ export const GUIDELINE_IDS: Record<CiiProfile, string> = {
   xrechnung: "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0",
 };
 
-const amt = (n: number) => {
-  const text = fromCents(cents(dec(n))).toFixed(2);
-  if (!/^-?\d+\.\d\d$/.test(text) || Math.abs(n) > 1e12) throw new Error(`Invalid invoice: ${n} cannot be written as an amount`); // never an exponent form
-  return text;
-};
-/** Quantity and price exactly as given (trimmed, never an exponent form), so that a file always validates against what was declared. */
-const num = (n: number) => {
-  const t = plain(n, Infinity);
-  if (t === null) throw new Error(`Invalid invoice: ${n} cannot be written as a number`);
-  return t;
-};
-
-export function escapeXml(s: string): string {
-  return s
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-}
+export { escapeXml } from "./format.js";
 const date = (d: string) => `<udt:DateTimeString format="102">${escapeXml(d.replace(/-/g, ""))}</udt:DateTimeString>`;
 const noRate = (c: string) => c === "O";
 

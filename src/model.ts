@@ -1,6 +1,10 @@
 /** Typed EN 16931 invoice model (v1 core subset). Amounts are decimal strings-free numbers in major units. */
 export type CurrencyCode = string; // ISO 4217
 export type CiiProfile = "factur-x-en16931" | "zugferd-en16931" | "xrechnung";
+/** UBL 2.1 output profiles: plain EN 16931, XRechnung (UBL syntax) and Peppol BIS Billing 3.0. */
+export type UblProfile = "ubl-en16931" | "xrechnung-ubl" | "peppol-bis-billing";
+/** Every output profile, CII and UBL. */
+export type Profile = CiiProfile | UblProfile;
 export type VatCategory = "S" | "Z" | "E" | "AE" | "K" | "G" | "O";
 export interface Contact {
   name?: string; // BT-41 / BT-56

@@ -157,6 +157,24 @@ Full file: [`examples/embed-and-read.mjs`](examples/embed-and-read.mjs)
 > `embedInPdf` attaches the XML. It does not convert a PDF to PDF/A-3, and it refuses a base PDF that does
 > not already claim PDF/A-3 rather than write a claim that may be false. See [PDF/A-3 and embedding](docs/pdf-a3.md).
 
+
+### UBL 2.1 (XRechnung UBL, Peppol BIS Billing)
+
+The same `Invoice` object can be written as UBL 2.1. A credit note type code (381 and the other UNTDID 1001 credit codes) writes a
+UBL `CreditNote`, anything else an `Invoice`:
+
+```ts
+import { writeUbl, readUbl, readInvoiceXml, checkProfile } from "@pdfcog/invoice-kit";
+
+checkProfile(invoice, "xrechnung-ubl");                      // the BR-DE rules, as for "xrechnung"
+const xml = writeUbl(invoice, { profile: "xrechnung-ubl" }); // or "ubl-en16931", "peppol-bis-billing"
+const back = readUbl(xml);                                   // UBL -> the same Invoice model
+const { syntax } = readInvoiceXml(xml);                      // "cii" or "ubl", from the root element
+```
+
+`writeInvoice(invoice, profile)` picks the writer from the profile. The figures and the decimal rules are those of `writeCii()`.
+`scripts/validate-ubl.sh` runs the KoSIT validator on the UBL output of every fixture (see [docs/validation.md](docs/validation.md)).
+
 ## CLI
 
 ```text
@@ -246,9 +264,10 @@ There are several good open-source options for ZUGFeRD, Factur-X and XRechnung i
 
 - **invoice-kit** (MIT): one typed `Invoice` object in and out. It writes CII XML, embeds it into a PDF/A-3, reads
   e-invoices back into the same object and tells you which EN 16931 rule an invoice breaks. Its output is checked
-  against Mustang, the KoSIT validator and veraPDF in CI. It writes CII only, not UBL.
+  against Mustang, the KoSIT validator and veraPDF in CI. Since 0.3.0 it also writes and reads UBL 2.1 (EN 16931, XRechnung UBL,
+  Peppol BIS Billing); the UBL output is checked with the KoSIT validator.
 - **[@e-invoice-eu/core](https://www.npmjs.com/package/@e-invoice-eu/core)** (WTFPL): the most used Node.js option. Choose
-  it if you need UBL as well as CII, or want to generate invoices from spreadsheet data.
+  it if you want to generate invoices from spreadsheet data.
 - **[node-zugferd](https://github.com/jslno/node-zugferd)** (MIT) and
   **[@stackforge-eu/factur-x](https://jsr.io/@stackforge-eu/factur-x)** (EUPL-1.2): other libraries that build CII XML
   and embed it into a PDF.
@@ -260,7 +279,8 @@ This is version 0.1. It covers the core of EN 16931 that most invoices use, and 
 - **Reading ordinary PDFs and scans.** invoice-kit reads the XML inside an e-invoice. It does not read a
   plain PDF or a photo of an invoice. The [PDFCog API](#need-to-read-ordinary-pdfs-or-scans) does.
 - **Converting a PDF to PDF/A-3.** Bring a PDF/A-3 file; most PDF generators can produce one.
-- **UBL syntax and Peppol delivery.** It writes CII only.
+- **Peppol delivery.** It writes Peppol BIS Billing UBL, but it does not send it through an access point, and the Peppol BIS
+  schematron itself is not run in CI (the EN 16931 UBL schematron is).
 - **Document-level allowances and charges, prepaid amounts, several currencies.** Not modelled yet.
 - **The other Factur-X profiles** (Minimum, Basic WL, Basic, Extended). The writer produces EN 16931.
 - **Official schematron validation.** `check()` implements the rules listed in [docs/rules.md](docs/rules.md).

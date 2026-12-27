@@ -1,4 +1,4 @@
-import type { CiiProfile, Invoice, InvoiceLine, Party, VatCategory } from "./model.js";
+import type { Invoice, InvoiceLine, Party, Profile, VatCategory } from "./model.js";
 export interface Issue { rule: string; severity: "error" | "warning"; message: string; path?: string }
 import { cents, centsOfProduct, dec, fromCents, mul, sameCents, vatCents } from "./decimal.js";
 /** The net of a line in cents: the declared lineNet, else quantity x unit price, exactly, rounded half up to the cent. */
@@ -140,7 +140,7 @@ export const TYPE_CODES: readonly string[] = "71 80 81 82 83 84 102 130 202 203 
 const XRECHNUNG_TYPE_CODES: readonly string[] = ["326", "380", "384", "389", "381", "875", "876", "877"];
 /** A missing, null or empty type code is a plain invoice (380). */
 const typeOf = (inv: Invoice): string => (inv.typeCode === undefined || inv.typeCode === null || String(inv.typeCode).trim() === "" ? "380" : String(inv.typeCode).trim());
-const PROFILES: readonly string[] = ["factur-x-en16931", "zugferd-en16931", "xrechnung"];
+const PROFILES: readonly string[] = ["factur-x-en16931", "zugferd-en16931", "xrechnung", "ubl-en16931", "xrechnung-ubl", "peppol-bis-billing"];
 /** Amounts above this cannot be written to the cent as a JavaScript number. */
 const MAX_AMOUNT = 1e12;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -375,14 +375,23 @@ export function check(inv: Invoice): Issue[] {
   return out;
 }
 
-/** check() plus the rules of one output profile. For "xrechnung": BR-DE-1/2/3/4/5/6/7/8/9/15 and the
- *  seller/buyer electronic address (PEPPOL-EN16931-R020/R010). The other profiles add nothing. */
-export function checkProfile(inv: Invoice, profile: CiiProfile): Issue[] {
+/** check() plus the rules of one output profile. For "xrechnung" and "xrechnung-ubl": BR-DE-1/2/3/4/5/6/7/8/9/15 and the
+ *  seller/buyer electronic address (PEPPOL-EN16931-R020/R010). For "peppol-bis-billing": the electronic addresses and a buyer
+ *  reference (PEPPOL-EN16931-R003; the model has no order reference). The other profiles add nothing. */
+export function checkProfile(inv: Invoice, profile: Profile): Issue[] {
   if (!PROFILES.includes(profile)) throw new Error(`Unknown profile: ${String(profile)}`);
   const out = check(inv);
-  if (profile !== "xrechnung" || out.some((i) => i.rule === "MODEL") || !inv.lines?.length) return out;
+  if (out.some((i) => i.rule === "MODEL") || !inv.lines?.length) return out;
   const e = (rule: string, message: string, path?: string) => out.push({ rule, severity: "error", message, path });
   const s = inv.seller, b = inv.buyer;
+  const ea = (p: Party | undefined) => (p?.electronicAddress && !blank(p.electronicAddress.id) && !blank(p.electronicAddress.scheme)) || !blank(p?.email);
+  if (profile === "peppol-bis-billing") {
+    if (blank(inv.buyerReference)) e("PEPPOL-EN16931-R003", "A buyer reference (BT-10) or an order reference is required; the kit writes the buyer reference", "buyerReference");
+    if (!ea(s)) e("PEPPOL-EN16931-R020", "Seller electronic address (BT-34: id + scheme) is required", "seller.electronicAddress");
+    if (!ea(b)) e("PEPPOL-EN16931-R010", "Buyer electronic address (BT-49: id + scheme) is required", "buyer.electronicAddress");
+    return out;
+  }
+  if (profile !== "xrechnung" && profile !== "xrechnung-ubl") return out;
   if (!XRECHNUNG_TYPE_CODES.includes(typeOf(inv))) out.push({ rule: "BR-DE-17", severity: "warning", message: `XRechnung allows the document type codes ${XRECHNUNG_TYPE_CODES.join(", ")}`, path: "typeCode" });
   if (inv.lines.some((l) => l.vatCategory === "O")) e("BR-DE-14", "XRechnung requires a VAT rate (BT-119) in every breakdown, which category O cannot carry", "lines");
   if (blank(inv.buyerReference)) e("BR-DE-15", "Buyer reference (BT-10) is required", "buyerReference");
@@ -402,7 +411,6 @@ export function checkProfile(inv: Invoice, profile: CiiProfile): Issue[] {
     if (blank(inv.deliveryPostalCode)) e("BR-DE-11", "Deliver-to post code (BT-78) is required when a deliver-to address is given", "deliveryPostalCode");
   }
   if (blank(b?.address?.postalCode)) e("BR-DE-9", "Buyer post code (BT-53) is required", "buyer.address.postalCode");
-  const ea = (p: Party | undefined) => (p?.electronicAddress && !blank(p.electronicAddress.id) && !blank(p.electronicAddress.scheme)) || !blank(p?.email);
   if (!ea(s)) e("PEPPOL-EN16931-R020", "Seller electronic address (BT-34: id + scheme) is required", "seller.electronicAddress");
   if (!ea(b)) e("PEPPOL-EN16931-R010", "Buyer electronic address (BT-49: id + scheme) is required", "buyer.electronicAddress");
   return out;
