@@ -5,3 +5,4 @@ export * from "./embed.js";
 export * from "./write.js";
 export * from "./write-ubl.js";
 export * from "./read-ubl.js";
+export * from "./from-pdf.js";

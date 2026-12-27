@@ -4,6 +4,16 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
+## Unreleased (0.4.0)
+
+- `fromPdf(pdf, options)`: any invoice PDF to a checked XRechnung, ZUGFeRD, Factur-X, UBL or Peppol e-invoice. Embedded XML is read
+  locally with no network; a plain PDF or scan is read by the PDFCog API (`/api/v1/einvoice/from-pdf`, needs `PDFCOG_API_KEY`), then
+  checked and written by this library. `seller`, `buyer`, `vat` and `invoice` fill what the page does not show; status `unsure` lists
+  `missing` fields and failed rules and writes no XML. `offline: true` never calls the API. `completeInvoice()` and `FromPdfError` exported.
+- CLI: `invoice-kit xrechnung <invoice.pdf>` and `invoice-kit from-pdf <pdf|url> --profile ...`, with `--set field=value`, `--with extra.json`,
+  `--json` and `--offline`.
+- Agent tool `pdf_to_einvoice` (MCP server and `@pdfcog/invoice-kit/ai`).
+
 ## 0.3.0 - 2026-12-27
 
 - UBL 2.1: `writeUbl(invoice, { profile })` writes an `Invoice`, or a `CreditNote` for credit note type codes (381, 396, 81, 83, ...;

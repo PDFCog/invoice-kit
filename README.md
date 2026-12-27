@@ -23,7 +23,8 @@ Give it a plain invoice object. It tells you which EN 16931 rule the invoice bre
 that tax authorities and accounting systems accept, and attaches that XML to your PDF. It reads those
 files back into the same object.
 
-- **Two small dependencies** (`pdf-lib`, `fast-xml-parser`). No Java, no native code, no network calls.
+- **Two small dependencies** (`pdf-lib`, `fast-xml-parser`). No Java, no native code, no network calls (the one opt-in exception is `fromPdf()` on a PDF with no XML, below).
+- **Any invoice PDF to XRechnung.** `fromPdf()` and `invoice-kit xrechnung invoice.pdf` turn an ordinary invoice PDF into a checked XRechnung, ZUGFeRD or Peppol file.
 - **Fully typed.** One `Invoice` type in, the same type out, plus a JSON Schema for other languages.
 - **Checked by the real validators.** Every profile is run through Mustang, the KoSIT validator and veraPDF.
 
@@ -65,6 +66,31 @@ npx @pdfcog/invoice-kit write invoice.json --profile factur-x-en16931 -o factur-
 ```
 
 The package is an ES module with its own types. Use `import`; on Node 22.12 and later `require()` works too.
+
+## From any invoice PDF to XRechnung
+
+Most invoices start life as an ordinary PDF from an accounting tool, or as a scan. `fromPdf()` turns one into a checked e-invoice:
+
+```ts
+import { readFile, writeFile } from "node:fs/promises";
+import { fromPdf } from "@pdfcog/invoice-kit";
+
+const r = await fromPdf(await readFile("invoice.pdf"), {
+  profile: "xrechnung",                                     // or zugferd-en16931, factur-x-en16931, xrechnung-ubl, peppol-bis-billing
+  seller: { vatId: "DE123456789", electronicAddress: { id: "billing@acme.de", scheme: "EM" } },
+  invoice: { buyerReference: "04011000-12345-34" },        // the Leitweg-ID
+});
+if (r.status === "valid") await writeFile("invoice.xml", r.xml);
+else console.log("Still needed:", r.missing, r.issues);   // nothing is guessed
+```
+
+```bash
+invoice-kit xrechnung invoice.pdf -o invoice.xml --set buyerReference=04011000-12345-34 --set seller.vatId=DE123456789
+```
+
+- **A PDF that already carries XML** (ZUGFeRD, Factur-X) is read here, offline, and rewritten in the profile you ask for.
+- **Any other PDF or scan** is read by the [PDFCog API](https://pdfcog.com/pdf-api/einvoice-from-pdf/) with your `PDFCOG_API_KEY` (one request; `npx pdfcog trial` makes a 7-day key with no sign-up). Only the reading happens there: the rules are checked and the XML is written by this library, so a server never decides what you send.
+- **Nothing is guessed.** A missing Leitweg-ID, VAT id or address comes back as status `unsure` with the field paths. Add them and run again. Pass `offline: true` to never call the API.
 
 ## What you get
 
@@ -182,6 +208,8 @@ invoice-kit check <invoice.json> [--profile <profile>]
 invoice-kit write <invoice.json> --profile <profile> -o <out.xml>
 invoice-kit read  <file.xml|file.pdf>
 invoice-kit embed <in.pdf> <invoice.json> --profile <profile> -o <out.pdf> [--force-pdfa-claim]
+invoice-kit xrechnung <invoice.pdf> [-o <out.xml>] [--set field=value ...] [--with extra.json] [--json] [--offline]
+invoice-kit from-pdf <invoice.pdf|https://...> --profile <profile> [same options]
 invoice-kit mcp                (MCP server for AI agents, see below)
 invoice-kit --help | --version
 ```
@@ -276,8 +304,8 @@ There are several good open-source options for ZUGFeRD, Factur-X and XRechnung i
 
 This is version 0.1. It covers the core of EN 16931 that most invoices use, and says no clearly to the rest.
 
-- **Reading ordinary PDFs and scans.** invoice-kit reads the XML inside an e-invoice. It does not read a
-  plain PDF or a photo of an invoice. The [PDFCog API](#need-to-read-ordinary-pdfs-or-scans) does.
+- **Reading ordinary PDFs and scans by itself.** On its own, invoice-kit reads the XML inside an e-invoice. For a
+  plain PDF or a scan, `fromPdf()` asks the [PDFCog API](#need-to-read-ordinary-pdfs-or-scans) to read the page.
 - **Converting a PDF to PDF/A-3.** Bring a PDF/A-3 file; most PDF generators can produce one.
 - **Peppol delivery.** It writes Peppol BIS Billing UBL, but it does not send it through an access point, and the Peppol BIS
   schematron itself is not run in CI (the EN 16931 UBL schematron is).
@@ -297,7 +325,7 @@ offers these functions as endpoints for teams that do not run Node:
 | [`einvoice/create`](https://pdfcog.com/pdf-api/einvoice-create/) · [`embed`](https://pdfcog.com/pdf-api/einvoice-embed/) · [`extract`](https://pdfcog.com/pdf-api/einvoice-extract/) · [`validate`](https://pdfcog.com/pdf-api/einvoice-validate/) | invoice-kit over HTTP, from any language. |
 | [MCP server](https://pdfcog.com/docs/mcp/) | The same tools for Claude, Cursor and other AI agents. |
 
-There is a free plan. The library never calls the API and works fully offline.
+There is a free plan. Apart from `fromPdf()` on a PDF without XML, the library never calls the API and works fully offline.
 
 ## Contributing
 

@@ -11,7 +11,7 @@ const minimal = resolve("test/fixtures/minimal.json");
 
 describe("ai tools", () => {
   it("exports the same tools in every shape", () => {
-    expect(tools.map((t) => t.name)).toEqual(["check_invoice", "write_invoice_xml", "read_invoice", "embed_invoice_pdf"]);
+    expect(tools.map((t) => t.name)).toEqual(["check_invoice", "write_invoice_xml", "read_invoice", "embed_invoice_pdf", "pdf_to_einvoice"]);
     expect(anthropicTools()[0]).toHaveProperty("input_schema");
     expect(openaiTools()[0]).toMatchObject({ type: "function", function: { name: "check_invoice" } });
   });
@@ -48,7 +48,7 @@ describe("mcp handler", () => {
     expect((await handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }))?.result).toMatchObject({ protocolVersion: "2025-06-18", serverInfo: { name: "invoice-kit" } });
     expect(await handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeUndefined();
     const list = (await handle({ jsonrpc: "2.0", id: 2, method: "tools/list" }))?.result as { tools: unknown[] };
-    expect(list.tools).toHaveLength(4);
+    expect(list.tools).toHaveLength(5);
     const call = (await handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "check_invoice", arguments: { path: minimal, profile: "xrechnung" } } }))?.result as { isError: boolean; content: { text: string }[] };
     expect(call.isError).toBe(false);
     expect(call.content[0]!.text).toMatch(/^INVALID: .*BR-DE-2/);
@@ -68,7 +68,7 @@ describe.skipIf(!existsSync("dist/cli.js"))("invoice-kit mcp (built, stdio)", ()
     await new Promise((r) => child.on("close", r));
     const lines = out.trim().split("\n").map((l) => JSON.parse(l));
     expect(lines).toHaveLength(2);
-    expect(lines.find((l) => l.id === 1).result.tools).toHaveLength(4);
+    expect(lines.find((l) => l.id === 1).result.tools).toHaveLength(5);
     expect(lines.find((l) => l.id === null).error.code).toBe(-32700);
   });
 });
