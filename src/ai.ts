@@ -10,6 +10,7 @@ import type { CiiProfile, Invoice, Profile } from "./model.js";
 import { readInvoiceXml } from "./read-ubl.js";
 import { writeCii } from "./write.js";
 import { writeInvoice } from "./write-ubl.js";
+import { fromPdf, FromPdfError } from "./from-pdf.js";
 
 const CII_PROFILES: CiiProfile[] = ["factur-x-en16931", "zugferd-en16931", "xrechnung"];
 const PROFILES: Profile[] = [...CII_PROFILES, "ubl-en16931", "xrechnung-ubl", "peppol-bis-billing"];
@@ -64,7 +65,7 @@ export const tools: ToolDefinition[] = [
     name: "read_invoice",
     description:
       "Read an e-invoice into the invoice-kit model: a CII or UBL XML file, or a Factur-X/ZUGFeRD PDF that carries the XML. " +
-      "It does not read plain PDFs or scans; for those use the PDFCog API (pdf_parse_document). Returns the invoice and the check issues.",
+      "It does not read plain PDFs or scans; for those use pdf_to_einvoice. Returns the invoice and the check issues.",
     inputSchema: {
       type: "object",
       properties: { path: pathProp("an .xml or .pdf file"), base64: { type: "string", description: "The file content, base64 encoded, instead of path." } },
@@ -86,6 +87,28 @@ export const tools: ToolDefinition[] = [
         outputPath: pathProp("the new PDF to write"),
       },
       required: ["pdfPath", "profile", "outputPath"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "pdf_to_einvoice",
+    description:
+      "Turn any invoice PDF into a checked e-invoice (XRechnung by default; also ZUGFeRD, Factur-X, UBL, Peppol). A PDF that already carries " +
+      "invoice XML is read locally; an ordinary PDF or scan is read by the PDFCog API (needs PDFCOG_API_KEY, one request). The XML is checked and " +
+      "written locally. Nothing is guessed: status unsure lists the missing fields and failed rules; add them through seller, buyer, vat and invoice " +
+      "(for example invoice.buyerReference for the Leitweg-ID) and call again. With outputPath the XML is written to that new file.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: pathProp("the invoice PDF"),
+        url: { type: "string", description: "A public https link to the PDF, instead of path (read by the PDFCog API)." },
+        profile: { ...profileProp, description: "Target format, default xrechnung. " + profileProp.description },
+        seller: { type: "object", description: "Merged into the seller: name, vatId, address {street, city, postalCode, country}, contact {name, phone, email}, electronicAddress {id, scheme}." },
+        buyer: { type: "object", description: "Merged into the buyer as read." },
+        vat: { type: "object", description: "One VAT category and rate for every line: {category: S|Z|E|AE|K|G|O, rate}." },
+        invoice: { type: "object", description: "Other invoice fields, such as buyerReference or paymentMeans {code, iban}." },
+        outputPath: pathProp("a new .xml file to write (optional)"),
+      },
       additionalProperties: false,
     },
   },
@@ -177,6 +200,22 @@ export async function runTool(name: string, args: unknown): Promise<Record<strin
       const bytes = await embedInPdf(new Uint8Array(readFileSync(pdfPath)), writeCii(inv, profile), embedOptionsForProfile(profile));
       writeFileSync(outputPath, bytes, { flag: "wx" });
       return { valid: true, issues, outputPath, bytes: bytes.length };
+    }
+    case "pdf_to_einvoice": {
+      const profile = profileOf(a, false) ?? "xrechnung";
+      const outputPath = a.outputPath === undefined ? undefined : absolute(a, "outputPath");
+      if (outputPath && existsSync(outputPath)) throw new TypeError(`invoice-kit: ${outputPath} already exists; choose a new outputPath`);
+      const source = typeof a.url === "string" ? { url: a.url } : new Uint8Array(readFileSync(absolute(a, "path")));
+      const obj = (k: string) => (a[k] && typeof a[k] === "object" && !Array.isArray(a[k]) ? (a[k] as Record<string, unknown>) : undefined);
+      let r;
+      try {
+        r = await fromPdf(source, { profile, seller: obj("seller"), buyer: obj("buyer"), vat: obj("vat"), invoice: obj("invoice") });
+      } catch (e) {
+        if (e instanceof FromPdfError) return { status: "error", code: e.code, error: e.message };
+        throw e;
+      }
+      if (outputPath && r.xml) writeFileSync(outputPath, r.xml, { flag: "wx" });
+      return { ...r, ...(outputPath && r.xml ? { outputPath, xml: `(written to ${outputPath})` } : {}) } as unknown as Record<string, unknown>;
     }
     default:
       throw new TypeError(`invoice-kit: unknown tool ${name}`);

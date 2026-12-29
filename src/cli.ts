@@ -11,6 +11,10 @@ const USAGE = `Usage:
     (CII or UBL XML, or a PDF carrying the XML)
   invoice-kit embed <in.pdf> <invoice.json> --profile <cii-profile> -o <out.pdf> [--force-pdfa-claim]
     (CII profiles only; in.pdf must already be PDF/A-3; embed refuses a base that does not claim PDF/A-3 unless --force-pdfa-claim)
+  invoice-kit xrechnung <invoice.pdf> [-o <out.xml>] [--with <extra.json>] [--set <field=value> ...] [--json]
+  invoice-kit from-pdf  <invoice.pdf|https://...> --profile <profile> [same options]
+    (any invoice PDF: embedded XML is read locally, a plain PDF or scan by the PDFCog API with PDFCOG_API_KEY;
+     checked and written locally. --with: JSON with seller, buyer, vat, invoice. --set seller.vatId=DE123456789)
   invoice-kit mcp
     (run as an MCP server for AI agents over stdin and stdout)
 Exit codes: 0 ok, 1 invalid, 2 usage error`;
@@ -65,7 +69,8 @@ async function run(argv: string[]): Promise<void> {
   try {
     parsed = parseArgs({ args: rest, allowPositionals: true, options: {
       profile: { type: "string", short: "p" }, output: { type: "string", short: "o" },
-      "force-pdfa-claim": { type: "boolean" } } });
+      "force-pdfa-claim": { type: "boolean" }, with: { type: "string" }, set: { type: "string", multiple: true },
+      json: { type: "boolean" }, offline: { type: "boolean" } } });
   } catch (e) { throw new UsageError((e as Error).message); }
   const { positionals: pos, values } = parsed;
   const need = (n: number) => { if (pos.length !== n) throw new UsageError(`${cmd}: expected ${n} positional argument(s), got ${pos.length}`); };
@@ -115,6 +120,41 @@ async function run(argv: string[]): Promise<void> {
       const res = await pick(m, ["embedInPdf"], "embedInPdf")(new Uint8Array(readFileSync(pos[0]!)), xml,
         { ...ep, forcePdfaClaim: values["force-pdfa-claim"] === true });
       writeFileSync(o, res as Uint8Array);
+      return;
+    }
+    case "xrechnung":
+    case "from-pdf": {
+      need(1);
+      const profile = values.profile ?? (cmd === "xrechnung" ? "xrechnung" : undefined);
+      if (!profile) throw new UsageError("from-pdf: --profile is required");
+      if (!PROFILES.includes(profile)) throw new UsageError(`${cmd}: unknown profile: ${profile}`);
+      const extra = (values.with ? loadJson(values.with) : {}) as Record<string, Record<string, unknown>>;
+      for (const pair of (values.set ?? []) as string[]) {
+        const eq = pair.indexOf("=");
+        if (eq < 1) throw new UsageError(`--set needs field=value, got: ${pair}`);
+        const path = pair.slice(0, eq).split(".");
+        const raw = pair.slice(eq + 1);
+        let value: unknown = raw;
+        if (/^-?\d+(\.\d+)?$/.test(raw) && path[path.length - 1] === "rate") value = Number(raw);
+        const top = ["seller", "buyer", "vat"].includes(path[0]!) ? path.shift()! : "invoice";
+        let node = (extra[top] ??= {}) as Record<string, unknown>;
+        for (const k of path.slice(0, -1)) node = (node[k] ??= {}) as Record<string, unknown>;
+        node[path[path.length - 1]!] = value;
+      }
+      const { fromPdf } = await import("./from-pdf.js");
+      const src = /^https?:\/\//i.test(pos[0]!) ? { url: pos[0]! } : new Uint8Array(readFileSync(pos[0]!));
+      const r = await fromPdf(src, { profile: profile as never, seller: extra.seller, buyer: extra.buyer, vat: extra.vat, invoice: extra.invoice, offline: values.offline });
+      if (values.json) console.log(JSON.stringify(r, null, 2));
+      for (const n of r.notes) console.error(`NOTE ${n}`);
+      if (r.status !== "valid") {
+        if (r.missing.length) console.error(`MISSING ${r.missing.join(", ")}`);
+        printIssues(r.issues.filter((i) => i.severity === "error"));
+        console.error("Add the missing fields with --set (for example --set buyerReference=04011000-12345-34) or --with extra.json, then run again.");
+        throw new InvalidError(`${pos[0]}: not written (status ${r.status})`);
+      }
+      printIssues(r.issues);
+      if (values.output) writeFileSync(values.output, r.xml!);
+      else if (!values.json) console.log(r.xml);
       return;
     }
     default: throw new UsageError(`unknown command: ${cmd}`);

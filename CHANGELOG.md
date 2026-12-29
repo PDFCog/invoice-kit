@@ -4,6 +4,26 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
+## Unreleased (0.4.0)
+
+- `fromPdf(pdf, options)`: any invoice PDF to a checked XRechnung, ZUGFeRD, Factur-X, UBL or Peppol e-invoice. Embedded XML is read
+  locally with no network; a plain PDF or scan is read by the PDFCog API (`/api/v1/einvoice/from-pdf`, needs `PDFCOG_API_KEY`), then
+  checked and written by this library. `seller`, `buyer`, `vat` and `invoice` fill what the page does not show; status `unsure` lists
+  `missing` fields and failed rules and writes no XML. `offline: true` never calls the API. `completeInvoice()` and `FromPdfError` exported.
+- CLI: `invoice-kit xrechnung <invoice.pdf>` and `invoice-kit from-pdf <pdf|url> --profile ...`, with `--set field=value`, `--with extra.json`,
+  `--json` and `--offline`.
+- Agent tool `pdf_to_einvoice` (MCP server and `@pdfcog/invoice-kit/ai`).
+- **Zero runtime dependencies.** `pdf-lib` and `fast-xml-parser` are replaced by our own code (`src/pdf.ts`, `src/xml.ts`). The API is unchanged.
+  - XML: a strict XML 1.0 reader (well-formedness, line numbers, DOCTYPE entities never expanded, external entities refused). Character
+    references such as `&#252;` are now decoded (they were kept as text before).
+  - PDF: `embedInPdf()` now appends an incremental update instead of rewriting the file, so every original byte (and any earlier
+    signature's byte range) is kept. Reads xref tables, xref streams, hybrid files, object streams, Flate with predictors, ASCIIHex and
+    ASCII85. A file with a broken xref, wrong stream lengths or comments in its xref is rebuilt and written whole with a clean xref.
+    Encrypted files are refused with a clear message.
+  - Checked: the full test suite, KoSIT, Mustang and veraPDF give exactly the results of 0.3.0 on every fixture, and on the 1,135 PDFs of
+    the pdf.js test suite embedding works on 1,100 files (pdf-lib: 1,092) with every page kept and the attachment readable by pdf-lib,
+    pypdf and pdf.js.
+
 ## 0.3.0 - 2026-12-27
 
 - UBL 2.1: `writeUbl(invoice, { profile })` writes an `Invoice`, or a `CreditNote` for credit note type codes (381, 396, 81, 83, ...;

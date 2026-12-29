@@ -1,4 +1,4 @@
-import { XMLParser, XMLValidator } from "fast-xml-parser";
+import { parseToNodes } from "./xml.js";
 import type { Invoice, InvoiceLine, Party } from "./model.js";
 
 /** Parse a UN/CEFACT CII (Factur-X / ZUGFeRD / XRechnung CII) document into the Invoice model.
@@ -71,17 +71,7 @@ function party(p: N): Party {
 
 export function readCii(xml: string): Invoice {
   if (typeof xml !== "string") throw new Error("The invoice XML must be a string");
-  const valid = XMLValidator.validate(xml);
-  if (valid !== true) throw new Error(`Malformed XML: ${valid.err.msg} (line ${valid.err.line})`);
-  const doc: N = new XMLParser({
-    ignoreAttributes: false,
-    attributeNamePrefix: "@_",
-    removeNSPrefix: true,
-    parseTagValue: false, // keep IDs like "001" as strings
-    parseAttributeValue: false,
-    trimValues: false, // the reader decides what is whitespace: txt() trims text, num() only XML whitespace (a no-break space is not)
-    processEntities: true,
-  }).parse(xml);
+  const doc: N = parseToNodes(xml);
   const root = doc?.CrossIndustryInvoice;
   if (!root) throw new Error("Not a CII document: missing CrossIndustryInvoice root");
 
