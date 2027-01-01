@@ -6,6 +6,15 @@ All notable changes to this project are listed here. The format follows
 
 ## Unreleased
 
+- `lint(file)` and `invoice-kit lint <file|folder>`: one offline check of an e-invoice file in three layers, with no upload, no
+  Java and no account. Layer 1 runs the EN 16931, XRechnung and Peppol rules on the XML (CII or UBL). Layer 2 checks the PDF/A-3
+  container of a ZUGFeRD or Factur-X file: attachment name, `/AFRelationship`, the `/AF` list, the PDF/A-3 claim and the Factur-X
+  XMP properties against the XML. Layer 3 compares the visible page with the XML: the total, the IBAN and the invoice number
+  (`VISUAL-TOTAL-MISMATCH`, `VISUAL-IBAN-MISMATCH`, `VISUAL-NUMBER-MISSING`). Layer 3 needs the page text: pass `pdfText`, or
+  install the optional peer `pdfx.js`. Each finding names the rule, the EN 16931 field and a fix in English, German or French
+  (`--lang`). `--format github` prints annotations for GitHub Actions; the exit code is 1 when a file fails. See `docs/lint.md`.
+- `inspectPdf(pdf)` lists a PDF's attachments and its PDF/A and Factur-X metadata. `ruleHelp(code, lang)` gives the field and the
+  fix of a rule. `amountsIn()` and `ibansIn()` read amounts and IBANs out of page text.
 - `check()` now refuses the code-list errors the official validators refuse, found by running 132 wrong invoices through `check()` and
   the KoSIT validator side by side (38 files passed `check()` and failed KoSIT; now none): unknown currency (`BR-CL-04`), country
   (`BR-CL-14`, `BR-CL-15`), electronic address scheme (`BR-CL-25`) and payment means code (`BR-CL-16`), a credit transfer without an

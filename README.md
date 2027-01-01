@@ -201,12 +201,52 @@ const { syntax } = readInvoiceXml(xml);                      // "cii" or "ubl", 
 `writeInvoice(invoice, profile)` picks the writer from the profile. The figures and the decimal rules are those of `writeCii()`.
 `scripts/validate-ubl.sh` runs the KoSIT validator on the UBL output of every fixture (see [docs/validation.md](docs/validation.md)).
 
+## Lint an e-invoice file offline
+
+`lint` checks a finished file, XML or hybrid PDF, on your machine. Nothing is uploaded, there is no Java to install and no
+account to create, so it is safe for real customer invoices and fast enough for every commit.
+
+```bash
+npx @pdfcog/invoice-kit lint invoices/ --lang de
+```
+
+```
+FAIL  invoices/2026-0042.pdf  (factur-x-en16931)
+  ERROR VISUAL-TOTAL-MISMATCH (BT-112 Total with VAT): The XML charges 1243.50 EUR, but that amount is not printed anywhere on the page
+    Fix: Seite und XML müssen denselben Gesamtbetrag zeigen. Erzeugen Sie PDF und XML erneut aus derselben Rechnung; ändern Sie keines von beiden nachträglich.
+ok    invoices/2026-0043.xml  (xrechnung)
+2 file(s) checked offline, 1 with errors
+```
+
+It runs three layers and says which one failed:
+
+| Layer | What it checks |
+| --- | --- |
+| `xml` | The EN 16931 rules, the code lists, and the XRechnung and Peppol rules of the profile the file declares (CII and UBL). |
+| `pdf` | The PDF/A-3 container of a ZUGFeRD or Factur-X file: one invoice XML under a standard name, `/AFRelationship`, the `/AF` list, the PDF/A-3 claim, and Factur-X XMP that agrees with the XML. |
+| `visual` | That the page a person reads shows what the XML charges: the total, the IBAN and the invoice number. A different IBAN on the page is a known fraud pattern. |
+
+```ts
+import { lint } from "@pdfcog/invoice-kit";
+
+const report = await lint(bytes, { lang: "fr" });
+report.status;          // "valid" | "invalid"
+report.layers;          // { xml: "pass", pdf: "pass", visual: "fail" }
+report.findings[0];     // { code, layer, severity, message, field, path, fix }
+```
+
+The `visual` layer needs the page text. Install the optional [`pdfx.js`](https://www.npmjs.com/package/pdfx.js) and it is read
+for you, or pass it yourself as `pdfText`. In GitHub Actions, `--format github` turns findings into annotations and the exit
+code fails the job. `lint` is a fast first check, not a certificate: before go-live, also run the official validators
+([docs/validation.md](docs/validation.md)). Details and every code: [docs/lint.md](docs/lint.md).
+
 ## CLI
 
 ```text
 invoice-kit check <invoice.json> [--profile <profile>]
 invoice-kit write <invoice.json> --profile <profile> -o <out.xml>
 invoice-kit read  <file.xml|file.pdf>
+invoice-kit lint  <file|folder>... [--profile <profile>] [--lang en|de|fr] [--format text|json|github] [--strict-visual]
 invoice-kit embed <in.pdf> <invoice.json> --profile <profile> -o <out.pdf> [--force-pdfa-claim]
 invoice-kit xrechnung <invoice.pdf> [-o <out.xml>] [--set field=value ...] [--with extra.json] [--json] [--offline]
 invoice-kit from-pdf <invoice.pdf|https://...> --profile <profile> [same options]
