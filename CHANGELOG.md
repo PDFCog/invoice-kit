@@ -12,6 +12,8 @@ All notable changes to this project are listed here. The format follows
   account (`BR-61`), a VAT identifier without its country code (`BR-CO-09`) and an invoice number of spaces only (`BR-2`).
 - XRechnung: card payments (48, 54, 55) and direct debit (59) are refused (`BR-DE-24`, `BR-DE-25`) because the model does not carry
   the groups XRechnung requires for them; a wrong IBAN checksum is a `BR-DE-19` warning. `ibanOk()` is exported.
+- XML reader: elements nested more than 256 levels deep are refused with an `XmlError` (a 200,000-level file used to end in
+  `Maximum call stack size exceeded`).
 - The code lists are generated from the official schematron (`scripts/gen-codelists.mjs`, `src/codelists.ts`, configuration
   2026-08-31), and CI fails when they are out of date. `scripts/check-vs-kosit.mjs` repeats the side-by-side run in CI.
 
