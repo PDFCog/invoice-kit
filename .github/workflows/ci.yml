@@ -99,6 +99,12 @@ jobs:
       - name: Validate generated UBL (KoSIT, round trip)
         run: NO_BUILD=1 scripts/validate-ubl.sh out/validate-ubl
 
+      - name: Code lists match the official schematron
+        run: node scripts/gen-codelists.mjs "$(dirname "$KOSIT_SCENARIOS")" --check
+
+      - name: check() never passes what KoSIT refuses
+        run: node scripts/check-vs-kosit.mjs
+
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: validation-output, path: out/validate, if-no-files-found: ignore }

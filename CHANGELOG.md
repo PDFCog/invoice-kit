@@ -4,7 +4,18 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
-## Unreleased (0.4.0)
+## Unreleased
+
+- `check()` now refuses the code-list errors the official validators refuse, found by running 132 wrong invoices through `check()` and
+  the KoSIT validator side by side (38 files passed `check()` and failed KoSIT; now none): unknown currency (`BR-CL-04`), country
+  (`BR-CL-14`, `BR-CL-15`), electronic address scheme (`BR-CL-25`) and payment means code (`BR-CL-16`), a credit transfer without an
+  account (`BR-61`), a VAT identifier without its country code (`BR-CO-09`) and an invoice number of spaces only (`BR-2`).
+- XRechnung: card payments (48, 54, 55) and direct debit (59) are refused (`BR-DE-24`, `BR-DE-25`) because the model does not carry
+  the groups XRechnung requires for them; a wrong IBAN checksum is a `BR-DE-19` warning. `ibanOk()` is exported.
+- The code lists are generated from the official schematron (`scripts/gen-codelists.mjs`, `src/codelists.ts`, configuration
+  2026-08-31), and CI fails when they are out of date. `scripts/check-vs-kosit.mjs` repeats the side-by-side run in CI.
+
+## 0.4.0 - 2026-12-29
 
 - `fromPdf(pdf, options)`: any invoice PDF to a checked XRechnung, ZUGFeRD, Factur-X, UBL or Peppol e-invoice. Embedded XML is read
   locally with no network; a plain PDF or scan is read by the PDFCog API (`/api/v1/einvoice/from-pdf`, needs `PDFCOG_API_KEY`), then

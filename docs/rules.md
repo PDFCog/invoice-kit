@@ -40,11 +40,15 @@ value such as `NaN` or `"100"` can never end up in a file.
 
 | Rule | What is checked |
 |---|---|
-| `BR-2` | Invoice number is present. |
+| `BR-2` | Invoice number is present (not only spaces). |
 | `BR-3` | Issue date is a real date, written `YYYY-MM-DD`. |
-| `BR-5` | Currency is a three-letter ISO 4217 code. |
+| `BR-5`, `BR-CL-04` | Currency is three capital letters, and a code of ISO 4217 as EN 16931 lists it (`BGN` and `ANG` are gone, `XCG` is in). |
 | `BR-6`, `BR-7` | Seller name and buyer name are present. |
 | `BR-9`, `BR-11` | Seller country and buyer country are present. |
+| `BR-CL-14`, `BR-CL-15` | Seller, buyer and delivery country are ISO 3166-1 alpha-2 codes in capitals (`DE`, not `de`, `Germany` or `UK`). |
+| `BR-CL-25` | An electronic address scheme is a code of the EAS list (`EM`, `0204`, `9930`, ...). |
+| `BR-CL-16`, `BR-61` | A payment means code is from UNTDID 4461, and a credit transfer (30, 58) names the account to pay to. |
+| `BR-CO-09` | A VAT identifier starts with its country code (`EL` for Greece). |
 | `BR-16` | There is at least one line. |
 | `BR-21` | Each line has an id. |
 | `BR-22` | Line quantity is above 0 (not applied to credit notes, `typeCode` 381). |

@@ -1,4 +1,5 @@
 import type { Invoice, InvoiceLine, Party, Profile, VatCategory } from "./model.js";
+import { COUNTRY_CODES, CURRENCY_CODES, EAS_CODES, PAYMENT_MEANS_CODES, VAT_ID_PREFIXES } from "./codelists.js";
 export interface Issue { rule: string; severity: "error" | "warning"; message: string; path?: string }
 import { cents, centsOfProduct, dec, fromCents, mul, sameCents, vatCents } from "./decimal.js";
 /** The net of a line in cents: the declared lineNet, else quantity x unit price, exactly, rounded half up to the cent. */
@@ -247,15 +248,31 @@ export function check(inv: Invoice): Issue[] {
   const wrong = shape(inv);
   if (wrong.length) return wrong;
   if ((inv as { typeCodeMissing?: boolean }).typeCodeMissing) e("BR-02", "Document type code (BT-3) is required in the file", "typeCode");
-  if (!inv.number) e("BR-2", "Invoice number is required", "number");
+  if (!inv.number || !String(inv.number).trim()) e("BR-2", "Invoice number is required", "number");
   if (!isDate(inv.issueDate)) e("BR-3", "Issue date must be a date written as YYYY-MM-DD", "issueDate");
   if (!/^[A-Z]{3}$/.test(inv.currency ?? "")) e("BR-5", "Currency must be ISO 4217", "currency");
+  else if (!CURRENCY_CODES.has(inv.currency)) e("BR-CL-04", `Currency ${inv.currency} is not a code of ISO 4217 as EN 16931 lists it`, "currency");
   if (!inv.seller?.name) e("BR-6", "Seller name is required", "seller.name");
   if (!inv.buyer?.name) e("BR-7", "Buyer name is required", "buyer.name");
   if (!inv.seller?.address?.country) e("BR-9", "Seller country is required", "seller.address.country");
   if (!inv.buyer?.address?.country) e("BR-11", "Buyer country is required", "buyer.address.country");
+  for (const role of ["seller", "buyer"] as const) {
+    const p = inv[role];
+    const c = p?.address?.country;
+    if (c && !COUNTRY_CODES.has(c)) e("BR-CL-14", `${role === "seller" ? "Seller" : "Buyer"} country must be an ISO 3166-1 alpha-2 code in capitals (DE, FR, ...), got ${JSON.stringify(c).slice(0, 40)}`, `${role}.address.country`);
+    const scheme = p?.electronicAddress?.scheme;
+    if (scheme !== undefined && scheme.trim() !== "" && !EAS_CODES.has(scheme)) e("BR-CL-25", `Electronic address scheme must be a code of the EAS list (EM, 0204, 9930, ...), got ${JSON.stringify(scheme).slice(0, 40)}`, `${role}.electronicAddress.scheme`);
+    const vat = p?.vatId;
+    if (vat !== undefined && vat.trim() !== "" && !VAT_ID_PREFIXES.has(vat.trim().slice(0, 2))) e("BR-CO-09", `VAT identifier must start with its country code in capitals (DE..., FR..., EL for Greece), got ${JSON.stringify(vat).slice(0, 40)}`, `${role}.vatId`);
+  }
+  const pmCode = inv.paymentMeans?.code?.trim();
+  if (pmCode) {
+    if (!PAYMENT_MEANS_CODES.has(pmCode)) e("BR-CL-16", `Payment means code must be a code of UNTDID 4461 (58 SEPA credit transfer, 30 credit transfer, ...), got ${JSON.stringify(pmCode).slice(0, 40)}`, "paymentMeans.code");
+    else if ((pmCode === "30" || pmCode === "58") && (!inv.paymentMeans?.iban || !inv.paymentMeans.iban.trim())) e("BR-61", `A credit transfer (payment means ${pmCode}) needs the account to pay to (BT-84, paymentMeans.iban)`, "paymentMeans.iban");
+  }
   if (inv.deliveryDate !== undefined && !isDate(inv.deliveryDate)) e("BR-IC-11", "Delivery date must be a date written as YYYY-MM-DD", "deliveryDate");
-  if (inv.deliveryCountry !== undefined && !/^[A-Z]{2}$/.test(inv.deliveryCountry)) e("BT-80", "Delivery country must be ISO 3166-1 alpha-2", "deliveryCountry");
+  if (inv.deliveryCountry !== undefined && !/^[A-Z0-9]{2}$/.test(inv.deliveryCountry)) e("BT-80", "Delivery country must be ISO 3166-1 alpha-2", "deliveryCountry");
+  else if (inv.deliveryCountry !== undefined && !COUNTRY_CODES.has(inv.deliveryCountry)) e("BR-CL-15", `Delivery country ${inv.deliveryCountry} is not an ISO 3166-1 alpha-2 code`, "deliveryCountry");
   if (!inv.lines?.length) { e("BR-16", "At least one invoice line is required", "lines"); return out; }
 
   const cats = new Set<VatCategory>();
@@ -375,6 +392,18 @@ export function check(inv: Invoice): Issue[] {
   return out;
 }
 
+/** ISO 13616 checksum (mod 97) of an IBAN; spaces are ignored. */
+export function ibanOk(iban: string): boolean {
+  const v = iban.replace(/\s+/g, "").toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(v)) return false;
+  let rem = 0;
+  for (const ch of v.slice(4) + v.slice(0, 4)) {
+    const d = ch >= "A" ? String(ch.charCodeAt(0) - 55) : ch;
+    for (const c of d) rem = (rem * 10 + (c.charCodeAt(0) - 48)) % 97;
+  }
+  return rem === 1;
+}
+
 /** check() plus the rules of one output profile. For "xrechnung" and "xrechnung-ubl": BR-DE-1/2/3/4/5/6/7/8/9/15 and the
  *  seller/buyer electronic address (PEPPOL-EN16931-R020/R010). For "peppol-bis-billing": the electronic addresses and a buyer
  *  reference (PEPPOL-EN16931-R003; the model has no order reference). The other profiles add nothing. */
@@ -396,7 +425,13 @@ export function checkProfile(inv: Invoice, profile: Profile): Issue[] {
   if (inv.lines.some((l) => l.vatCategory === "O")) e("BR-DE-14", "XRechnung requires a VAT rate (BT-119) in every breakdown, which category O cannot carry", "lines");
   if (blank(inv.buyerReference)) e("BR-DE-15", "Buyer reference (BT-10) is required", "buyerReference");
   if (!inv.paymentMeans || blank(inv.paymentMeans.code)) e("BR-DE-1", "Payment instructions (BG-16, paymentMeans) are required", "paymentMeans");
-  else if (inv.paymentMeans.code === "58" && blank(inv.paymentMeans.iban)) e("BR-DE-23", "SEPA credit transfer (58) needs an IBAN", "paymentMeans.iban");
+  else {
+    const code = inv.paymentMeans.code.trim();
+    if (code === "58" && blank(inv.paymentMeans.iban)) e("BR-DE-23", "SEPA credit transfer (58) needs an IBAN", "paymentMeans.iban");
+    else if (code === "58" && !ibanOk(inv.paymentMeans.iban!)) out.push({ rule: "BR-DE-19", severity: "warning", message: "The IBAN (BT-84) does not pass its checksum", path: "paymentMeans.iban" });
+    if (code === "48" || code === "54" || code === "55") e("BR-DE-24", `XRechnung requires payment card information (BG-18) for payment means ${code}, which the model does not carry`, "paymentMeans.code");
+    if (code === "59") e("BR-DE-25", "XRechnung requires the direct debit details (BG-19: mandate reference, creditor id, debited account) for payment means 59, which the model does not carry", "paymentMeans.code");
+  }
   if (!s?.contact || (blank(s.contact.name) && blank(s.contact.phone) && blank(s.contact.email))) e("BR-DE-2", "Seller contact (BG-6) is required", "seller.contact");
   else {
     if (blank(s.contact.name)) e("BR-DE-5", "Seller contact name (BT-41) is required", "seller.contact.name");
