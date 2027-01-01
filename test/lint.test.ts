@@ -8,10 +8,10 @@ import { lint, amountsIn, ibansIn, ruleHelp, RULE_HELP_CODES, writeCii, writeUbl
 
 const FULL = JSON.parse(readFileSync("test/fixtures/full.json", "utf8")) as Invoice;
 const BASE = new Uint8Array(readFileSync("test/fixtures/base-pdfa3b.pdf"));
-const PAGE = new Uint8Array(readFileSync("test/fixtures/page-text.pdf"));
+const PAGE = new Uint8Array(readFileSync("test/fixtures/lint/page-text.pdf"));
 const XR = writeCii(FULL, "xrechnung");
 const codes = (r: { findings: { code: string }[] }) => r.findings.map((f) => f.code);
-/** The invoice printed on test/fixtures/page-text.pdf. */
+/** The invoice printed on test/fixtures/lint/page-text.pdf. */
 const PRINTED: Invoice = {
   ...FULL,
   number: "NL-2026-0412",
