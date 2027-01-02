@@ -4,7 +4,7 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API.
 
-## Unreleased
+## 0.5.0 - 2027-01-02
 
 - `lint(file)` and `invoice-kit lint <file|folder>`: one offline check of an e-invoice file in three layers, with no upload, no
   Java and no account. Layer 1 runs the EN 16931, XRechnung and Peppol rules on the XML (CII or UBL). Layer 2 checks the PDF/A-3
