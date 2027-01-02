@@ -39,8 +39,12 @@ function validCodePoint(cp: number): boolean {
   return cp === 0x9 || cp === 0xa || cp === 0xd || (cp >= 0x20 && cp <= 0xd7ff) || (cp >= 0xe000 && cp <= 0xfffd) || (cp >= 0x10000 && cp <= 0x10ffff);
 }
 
+/** Deepest element nesting the reader accepts. */
+export const MAX_DEPTH = 256;
+
 class Parser {
   private pos = 0;
+  private depth = 0;
   private line = 1;
   /** Entities declared (internally) in the DOCTYPE: their references are kept as written, never expanded. */
   private declared = new Set<string>();
@@ -197,6 +201,12 @@ class Parser {
   }
 
   private element(): XmlElement {
+    // An invoice nests about ten levels deep. A limit keeps a hostile file from exhausting the call stack.
+    if (++this.depth > MAX_DEPTH) this.fail(`Elements are nested more than ${MAX_DEPTH} levels deep`);
+    try { return this.elementBody(); } finally { this.depth--; }
+  }
+
+  private elementBody(): XmlElement {
     const line = this.line;
     this.pos++; // <
     if (!NAME_START.test(this.s[this.pos] ?? "")) this.fail("Invalid element name");

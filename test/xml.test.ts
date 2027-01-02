@@ -99,3 +99,18 @@ describe("character references in invoices", () => {
     expect(readCii(xml).seller.name).toBe("Müller & Söhne");
   });
 });
+
+describe("hostile nesting", () => {
+  it("refuses very deep nesting with a clear error instead of exhausting the stack", () => {
+    const deep = "<a>".repeat(200_000) + "</a>".repeat(200_000);
+    expect(() => parseXml(deep)).toThrow(XmlError);
+    expect(() => parseXml(deep)).toThrow(/nested more than 256 levels/);
+    expect(() => readCii(deep)).toThrow(/nested more than 256 levels/);
+    expect(() => readUbl(deep)).toThrow(/nested more than 256 levels/);
+  });
+  it("still reads 256 levels, and a sibling after a deep branch", () => {
+    const ok = "<r>" + "<a>".repeat(255) + "</a>".repeat(255) + "<b/></r>";
+    expect(() => parseXml(ok)).not.toThrow();
+    expect(() => parseXml("<a>".repeat(257) + "</a>".repeat(257))).toThrow(/nested more than/);
+  });
+});

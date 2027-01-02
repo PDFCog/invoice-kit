@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* invoice-kit CLI. Exit codes: 0 ok, 1 invalid, 2 usage. Library is imported lazily (dynamic import). */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 const USAGE = `Usage:
@@ -15,6 +16,10 @@ const USAGE = `Usage:
   invoice-kit from-pdf  <invoice.pdf|https://...> --profile <profile> [same options]
     (any invoice PDF: embedded XML is read locally, a plain PDF or scan by the PDFCog API with PDFCOG_API_KEY;
      checked and written locally. --with: JSON with seller, buyer, vat, invoice. --set seller.vatId=DE123456789)
+  invoice-kit lint <file|folder> [more ...] [--profile <profile>] [--lang en|de|fr] [--format text|json|github] [--strict-visual]
+    (offline check of e-invoice files, .xml and .pdf, folders searched: the XML rules, the PDF/A-3 container of a hybrid PDF,
+     and the visible page against the XML when pdfx.js is installed. Nothing is uploaded. --format github writes annotations
+     for GitHub Actions. --strict-visual fails a PDF whose page could not be compared. Exit 1 when any file has an error.)
   invoice-kit mcp
     (run as an MCP server for AI agents over stdin and stdout)
 Exit codes: 0 ok, 1 invalid, 2 usage error`;
@@ -70,7 +75,8 @@ async function run(argv: string[]): Promise<void> {
     parsed = parseArgs({ args: rest, allowPositionals: true, options: {
       profile: { type: "string", short: "p" }, output: { type: "string", short: "o" },
       "force-pdfa-claim": { type: "boolean" }, with: { type: "string" }, set: { type: "string", multiple: true },
-      json: { type: "boolean" }, offline: { type: "boolean" } } });
+      json: { type: "boolean" }, offline: { type: "boolean" },
+      lang: { type: "string" }, format: { type: "string" }, "strict-visual": { type: "boolean" } } });
   } catch (e) { throw new UsageError((e as Error).message); }
   const { positionals: pos, values } = parsed;
   const need = (n: number) => { if (pos.length !== n) throw new UsageError(`${cmd}: expected ${n} positional argument(s), got ${pos.length}`); };
@@ -155,6 +161,49 @@ async function run(argv: string[]): Promise<void> {
       printIssues(r.issues);
       if (values.output) writeFileSync(values.output, r.xml!);
       else if (!values.json) console.log(r.xml);
+      return;
+    }
+    case "lint": {
+      if (!pos.length) throw new UsageError("lint: give at least one file or folder");
+      if (values.profile !== undefined && !PROFILES.includes(values.profile)) throw new UsageError(`lint: unknown profile: ${values.profile}`);
+      const lang = values.lang ?? "en";
+      if (!["en", "de", "fr"].includes(lang)) throw new UsageError(`lint: --lang must be en, de or fr, got ${lang}`);
+      const format = values.format ?? (values.json ? "json" : "text");
+      if (!["text", "json", "github"].includes(format)) throw new UsageError(`lint: --format must be text, json or github, got ${format}`);
+      const files: string[] = [];
+      const collect = (p: string, top: boolean, depth = 0) => {
+        let st;
+        try { st = statSync(p); } catch { throw new InvalidError(`lint: cannot read ${p}`); }
+        if (st.isDirectory()) { if (depth < 16) for (const n of readdirSync(p).sort()) if (!n.startsWith(".") && n !== "node_modules") collect(join(p, n), false, depth + 1); }
+        else if (top || /\.(xml|pdf)$/i.test(p)) files.push(p);
+      };
+      for (const p of pos) collect(p, true);
+      if (!files.length) throw new InvalidError("lint: no .xml or .pdf file found");
+      const m = await lib();
+      const reports = [];
+      let bad = 0;
+      // A GitHub annotation is one line; %, CR and LF are escaped as the runner expects.
+      const gh = (t: string) => t.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+      for (const f of files) {
+        const r = await m.lint(new Uint8Array(readFileSync(f)), { filename: f, profile: values.profile, lang });
+        const unverified = values["strict-visual"] && r.kind === "pdf" && r.layers.visual !== "pass" && r.status === "valid";
+        if (r.status === "invalid" || unverified) bad++;
+        reports.push(r);
+        if (format === "json") continue;
+        if (format === "github") {
+          for (const x of r.findings) if (x.severity !== "info") console.log(`::${x.severity} file=${gh(f).replace(/,/g, "%2C")},title=${gh(x.code).replace(/,/g, "%2C")}::${gh(x.message + (x.fix ? ` Fix: ${x.fix}` : ""))}`);
+          if (unverified) console.log(`::error file=${gh(f).replace(/,/g, "%2C")},title=VISUAL-NOT-CHECKED::${gh("The visible page was not compared with the XML (--strict-visual).")}`);
+          continue;
+        }
+        console.log(`${r.status === "invalid" || unverified ? "FAIL" : "ok  "}  ${f}${r.profile ? `  (${r.profile})` : ""}`);
+        for (const x of r.findings) {
+          console.log(`  ${x.severity.toUpperCase()} ${x.code}${x.field ? ` (${x.field})` : ""}: ${x.message}`);
+          if (x.fix) console.log(`    Fix: ${x.fix}`);
+        }
+      }
+      if (format === "json") console.log(JSON.stringify(reports.length === 1 ? reports[0] : reports, null, 2));
+      else if (format === "text") console.log(`${files.length} file(s) checked offline, ${bad} with errors`);
+      if (bad) throw new InvalidError(`lint: ${bad} of ${files.length} file(s) failed`);
       return;
     }
     default: throw new UsageError(`unknown command: ${cmd}`);

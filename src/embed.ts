@@ -1,4 +1,4 @@
-import { PdfDoc, PdfDict, PdfError, PdfRef, PdfStream, PdfString, name } from "./pdf.js";
+import { PdfDoc, PdfDict, PdfError, PdfRef, PdfStream, PdfString, isName, name } from "./pdf.js";
 import type { PdfValue } from "./pdf.js";
 import { xmlProblem } from "./xml.js";
 
@@ -363,3 +363,86 @@ async function extractRaw(pdf: Uint8Array): Promise<string | null> {
   return walk(tree, 0);
 }
 
+
+/** One file attached to a PDF, as inspectPdf() reports it. */
+export interface PdfAttachmentInfo {
+  /** The file name (UF, else F). */
+  name: string;
+  /** /AFRelationship of the file specification (Alternative, Data, Source, ...), when present. */
+  afRelationship?: string;
+  /** The file specification is listed in the catalog /AF array, as PDF/A-3 requires for an associated file. */
+  inCatalogAf: boolean;
+  /** The attached bytes as text when the name ends in .xml (at most 20 MB), else undefined. */
+  xml?: string;
+}
+/** What a PDF says about itself as an e-invoice container. */
+export interface PdfContainerInfo {
+  attachments: PdfAttachmentInfo[];
+  /** Whether the document has an XMP metadata stream at all. */
+  hasXmp: boolean;
+  /** pdfaid:part and pdfaid:conformance of the XMP ("3" and "B" for PDF/A-3b). */
+  pdfaPart?: string;
+  pdfaConformance?: string;
+  /** The Factur-X / ZUGFeRD properties of the XMP (fx:DocumentFileName, fx:DocumentType, fx:Version, fx:ConformanceLevel). */
+  fx: { DocumentFileName?: string; DocumentType?: string; Version?: string; ConformanceLevel?: string };
+}
+
+/** Read the e-invoice container facts of a PDF without changing it: every attachment with its relationship, and the XMP claims.
+ *  Works offline. This reads what the file declares; it is not a full PDF/A validation (use veraPDF for that). */
+export function inspectPdf(pdf: Uint8Array): Promise<PdfContainerInfo> {
+  return readable(pdf, async () => {
+    const doc = await PdfDoc.load(pdf);
+    const catalog = await doc.resolve(doc.rootRef);
+    const info: PdfContainerInfo = { attachments: [], hasXmp: false, fx: {} };
+    if (!(catalog instanceof PdfDict)) return info;
+    const afRaw = await doc.resolve(catalog.get("AF") ?? null);
+    const afRefs = new Set<string>();
+    if (Array.isArray(afRaw)) for (const r of afRaw) if (r instanceof PdfRef) afRefs.add(`${r.num} ${r.gen}`);
+    const names = await doc.resolve(catalog.get("Names") ?? null);
+    const tree = names instanceof PdfDict ? await doc.resolve(names.get("EmbeddedFiles") ?? null) : null;
+    const walk = async (node: PdfDict, depth: number): Promise<void> => {
+      if (depth > 32 || info.attachments.length >= 64) return;
+      const list = await doc.resolve(node.get("Names") ?? null);
+      if (Array.isArray(list)) for (let i = 0; i + 1 < list.length && info.attachments.length < 64; i += 2) {
+        const raw = list[i + 1]!;
+        const spec = await doc.resolve(raw);
+        if (!(spec instanceof PdfDict)) continue;
+        const nm = keyText(await doc.resolve(spec.get("UF") ?? null)) ?? keyText(await doc.resolve(spec.get("F") ?? null)) ?? keyText(await doc.resolve(list[i]!)) ?? "";
+        const rel = await doc.resolve(spec.get("AFRelationship") ?? null);
+        const att: PdfAttachmentInfo = { name: nm, inCatalogAf: raw instanceof PdfRef && afRefs.has(`${raw.num} ${raw.gen}`) };
+        if (isName(rel)) att.afRelationship = rel.name;
+        if (/\.xml$/i.test(nm)) {
+          const ef = await doc.resolve(spec.get("EF") ?? null);
+          const stream = ef instanceof PdfDict ? await doc.resolve(ef.get("F") ?? ef.get("UF") ?? null) : null;
+          if (stream instanceof PdfStream) {
+            try { const bytes = await doc.decode(stream); if (bytes.length <= 20 * 1024 * 1024) att.xml = new TextDecoder().decode(bytes); } catch { /* an unreadable attachment is reported without its text */ }
+          }
+        }
+        info.attachments.push(att);
+      }
+      const kids = await doc.resolve(node.get("Kids") ?? null);
+      if (Array.isArray(kids)) for (const k of kids) { const kd = await doc.resolve(k); if (kd instanceof PdfDict) await walk(kd, depth + 1); }
+    };
+    if (tree instanceof PdfDict) await walk(tree, 0);
+    const meta = await doc.resolve(catalog.get("Metadata") ?? null);
+    if (meta instanceof PdfStream) {
+      let xmp = "";
+      try { xmp = new TextDecoder().decode(await doc.decode(meta)); } catch { /* unreadable XMP counts as none */ }
+      if (xmp) {
+        info.hasXmp = true;
+        // A property is written as an element (<pdfaid:part>3</pdfaid:part>) or as an attribute (pdfaid:part="3").
+        const prop = (prefixed: string): string | undefined => {
+          const n = prefixed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          return (new RegExp(`<${n}>\\s*([^<]*?)\\s*</${n}>`).exec(xmp) ?? new RegExp(`\\s${n}\\s*=\\s*["']([^"']*)["']`).exec(xmp) ?? [])[1];
+        };
+        info.pdfaPart = prop("pdfaid:part");
+        info.pdfaConformance = prop("pdfaid:conformance");
+        // The Factur-X namespace may be bound to any prefix; fx and zf are the ones in use.
+        const bound = /xmlns:([A-Za-z_][\w.-]*)\s*=\s*["']urn:(?:factur-x|zugferd|ferd):pdfa:CrossIndustryDocument:invoice:[0-9]p[0-9]#["']/.exec(xmp);
+        const pre = bound ? bound[1]! : "fx";
+        for (const k of FX_PROPS) { const v = prop(`${pre}:${k}`); if (v !== undefined) info.fx[k] = v; }
+      }
+    }
+    return info;
+  });
+}
